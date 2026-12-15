@@ -19,8 +19,8 @@ New features: copy `TEMPLATE.md`, rename to `P{phase}.{n}-{slug}.md`, add a row 
 | [P0.1](P0.1-auth-cart-order.md) | Auth on cart and order | not-started | must |
 | [P0.2](P0.2-order-price-validation.md) | Order → Catalog price validation | not-started | must |
 | [P0.3](P0.3-stock-reservation.md) | Stock reservation via `order.created` | not-started | must |
-| [P0.4](P0.4-order-saga.md) | Order saga: react to stock + payment events | not-started | must |
-| [P0.5](P0.5-dapr-pubsub-wiring.md) | Wire Dapr pubsub end-to-end | not-started | must |
+| [P0.4](P0.4-order-saga.md) | Order saga: react to stock + payment events | in-progress | must |
+| [P0.5](P0.5-dapr-pubsub-wiring.md) | Wire Dapr pubsub end-to-end | in-progress | must |
 
 ### Phase 1 — Domain expansion
 | ID | Feature | Status | Priority |

@@ -2,18 +2,19 @@
 
 Repo-grounded roadmap. Each item lists the concrete service(s), files, and infrastructure the work touches. Phases are ordered by dependency and risk: correctness gaps first, then domain expansion, then growth features, then platform maturity.
 
-## Current state (2026-05-02)
+## Current state
 
 | Area | Status |
 |------|--------|
 | Services | `catalog`, `cart`, `order`, `payment`, `web` (Next.js) |
 | Shared packages | `pkg/id` (UUIDv7), `pkg/money`, `pkg/bootstrap`, `pkg/outbox` (txn outbox + inbox), `pkg/secrets`, `pkg/server` (cors, health) |
 | Auth (JWT via Keycloak) | Wired: `catalog` (writes), `payment`. Missing: `cart`, `order` |
-| Cross-service calls | None (gRPC/HTTP) |
-| Events | `order` publishes `order.created` via outbox; **no consumers wired** |
-| Dapr | `secretstore` active; `pubsub` component declared but not consumed |
+| Cross-service calls | The storefront calls cart and order over HTTP. Go services coordinate payment through Dapr events. |
+| Events | `order` publishes `order.created` and `payment.requested`. Payment consumes requests and publishes `payment.completed` and `payment.failed`, which order consumes. The catalog stock consumer is pending. |
+| Dapr | Secret store, Redis-backed Pub/Sub, and a PostgreSQL workflow state store are configured. |
 | Persistence | Postgres + ent ORM per service; auto-migrate on startup |
-| Local dev | Tilt + Helm + Delve attach |
+| Local dev | Aspire Go AppHost via `make dev` |
+| Checkout | The storefront calls `CreateOrder`. The order service also exposes a payment saga through `Checkout` and `GetCheckoutStatus`. The checked-in config disables the saga by default. |
 | Stock | Informational only — never decremented |
 | Cart prices | Trusted from caller, not validated against catalog |
 | Payment | Ledger only — no gateway SDK |
@@ -43,15 +44,14 @@ Block: cannot run real ecommerce flows safely without these.
 - **Decision:** reservation lives in `catalog` for now; split into a dedicated `inventory` service in Phase 1.6 if write contention warrants it.
 - **Acceptance:** consuming `order.created` decrements `stock_count` atomically; insufficient stock publishes `stock.rejected` and the order transitions to CANCELLED.
 
-### 0.4 — Order saga: react to stock + payment events
-- **Why:** today `UpdateOrderStatus` is called manually from outside. Real flow must react to `stock.reserved`, `payment.completed`, `payment.failed`.
-- **Touches:** `app/order/internal/biz` consumers via `pkg/outbox.Inbox`, new topics `payment.completed` / `payment.failed` from `payment` service, new state machine entry points. Reference `docs/saga.md`.
-- **Acceptance:** order auto-transitions PENDING → CONFIRMED (stock.reserved + payment.completed) or CANCELLED (either rejected). Idempotent.
+### 0.4 — Order saga: add stock coordination
+- **Implemented:** the optional Dapr checkout workflow requests payment, handles completion and failure, and marks the order `PAID` or compensates after payment attempts are exhausted.
+- **Remaining:** integrate stock outcomes from P0.3, release reserved stock on pre-payment cancellation, and define how the existing `PAID` lifecycle satisfies the planned order-confirmation contract.
+- **Acceptance:** the workflow requests payment only after reservation succeeds. Stock rejection cancels the order. Successful payment with reserved stock confirms it under the agreed lifecycle contract. Duplicate deliveries leave stock and order state consistent.
 
 ### 0.5 — Wire Dapr pubsub end-to-end
-- **Why:** `pubsub.yaml` exists; no service consumes from it. The `outbox` relay pushes to a sink that nobody reads.
-- **Touches:** `app/<svc>/internal/data/eventbus.go` (new), `pkg/outbox/relay.go` config, Helm values for broker (Redis Streams or Kafka). Verify CloudEvent envelope alignment with `pkg/outbox`.
-- **Acceptance:** integration test publishes via outbox in service A, consumer in service B receives via inbox, dedupe works on retry.
+- **Implemented:** Redis-backed Dapr Pub/Sub, the outbox relay, and inbox-backed order and payment subscribers.
+- **Remaining:** verify cross-service delivery and deduplication through the running Aspire stack, verify outage recovery, and expose relay lag and inbox deduplication metrics.
 
 ---
 
@@ -174,9 +174,9 @@ Add the services that real ecommerce needs but aren't represented today.
 ## Suggested execution order
 
 ```
-P0.1 (auth) → P0.5 (pubsub) → P0.2 (price validation)
+P0.1 (auth) → P0.2 (price validation)
                 ↓
-       P0.3 (stock) → P0.4 (saga)            ← unblocks real checkout
+       P0.3 (stock) → P0.4 (stock-aware saga)
                 ↓
 P1.1 (identity) → P1.2 (payment gateway) → P1.4 (tax) → P1.3 (shipping) → P1.5 (notifications)
                 ↓
@@ -185,4 +185,4 @@ P2.1 (search) ‖ P2.2 (promotions) ‖ P2.3 (reviews)   ← parallelizable
 P2.4–P2.6, P3.x, P4.x   ← prioritize by business signal
 ```
 
-`P0` is sequential; from `P1` onward, services are independent enough to parallelize across teams. Phase 3 observability should land before Phase 2 ships to production so growth features have measurement.
+Start P0.1 next. Validate the existing Pub/Sub path (P0.5) alongside P0.1 and P0.2 so P0.3 can build on a verified delivery path. From P1 onward, services can progress in parallel where dependencies allow. Phase 3 observability should land before Phase 2 ships to production.
