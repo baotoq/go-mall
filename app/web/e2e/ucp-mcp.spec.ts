@@ -1,6 +1,7 @@
 import { type APIRequestContext, expect, test } from "@playwright/test";
 
-// Requires: npm run dev
+import { createCart } from "./fixtures";
+
 // Tests the MCP JSON-RPC endpoint at /api/mcp/mcp (streamable HTTP transport)
 
 test.describe("UCP MCP Transport", () => {
@@ -49,19 +50,17 @@ test.describe("UCP MCP Transport", () => {
   });
 
   test("ucp_create_checkout returns session_id", async ({ request }) => {
+    const cartSessionId = await createCart(request);
     const { status, body } = await mcpCall(request, "tools/call", {
       name: "ucp_create_checkout",
       arguments: {
-        cart_session_id: "mcp-test-session",
+        cart_session_id: cartSessionId,
         currency: "USD",
       },
     });
     expect(status).toBe(200);
     const text = body.result?.content?.[0]?.text;
     const result = JSON.parse(text);
-    // May be error if cart not found — check for error or session_id
-    if (!result.error) {
-      expect(result.session_id).toBeTruthy();
-    }
+    expect(result.session_id).toBeTruthy();
   });
 });

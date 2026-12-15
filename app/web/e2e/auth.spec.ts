@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-// Requires: Keycloak (`gomall` realm) on :8080 + `npm run dev` on :3000.
+// Aspire starts Keycloak with the gomall realm and serves the storefront.
 // Each test creates its own user via the live `/api/auth/register` endpoint
 // so runs are independent and idempotent against the realm.
 

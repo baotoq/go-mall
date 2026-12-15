@@ -66,6 +66,21 @@ To attach Delve to a running Go service, use the Aspire and Go extensions in VS
 Code and select **Attach debugger** on the service in the Aspire view. See the
 [Go debugging guide](https://aspire.dev/integrations/frameworks/go/go-host/?aspire-lang=go).
 
+### End-to-end tests
+
+With the local development ports free, run from the repo root.
+
+```bash
+npm --prefix app/web ci
+cd app/web
+npx playwright install chromium
+npm run test:e2e
+```
+
+Playwright starts Aspire, seeds the catalog, creates its own carts and accounts,
+and shuts down the stack after the tests. Checkout exercises the running Go
+order service. Test data lives in the disposable local stack.
+
 ### Code generation
 
 ```bash

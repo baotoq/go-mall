@@ -1,14 +1,17 @@
+import { randomBytes } from "node:crypto";
 import { defineConfig, devices } from "@playwright/test";
+import { webURL } from "./e2e/fixtures";
 
 export default defineConfig({
   testDir: "./e2e",
+  globalSetup: "./e2e/global-setup.ts",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   workers: process.env.CI ? 1 : undefined,
   reporter: "list",
   use: {
-    baseURL: "http://localhost:3000",
+    baseURL: webURL,
     trace: "on-first-retry",
   },
   projects: [
@@ -18,11 +21,10 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "npm run dev",
-    url: "http://localhost:3000",
-    reuseExistingServer: !process.env.CI,
-    env: {
-      MOCK_ORDER_SERVICE: "true",
-    },
+    command: "make -C ../.. dev ASPIRE_RUN_FLAGS=--non-interactive",
+    url: webURL,
+    timeout: 300_000,
+    gracefulShutdown: { signal: "SIGINT", timeout: 15_000 },
+    env: { AUTH_SECRET: randomBytes(32).toString("base64") },
   },
 });
