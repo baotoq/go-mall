@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { headphones, signIn } from "./fixtures";
+import { headphones, orderURL, signIn } from "./fixtures";
 
 test.describe("Checkout flow (signed-in)", () => {
   test("happy path: register → sign in → add to cart → checkout → success", async ({
@@ -10,32 +10,30 @@ test.describe("Checkout flow (signed-in)", () => {
     await signIn(page, request);
     const product = await headphones(request);
 
-    // 4. Add to cart from the product detail page
+    // Add to cart from the product detail page
     await page.goto(`/products/${product.id}`);
     await page.getByRole("button", { name: /add to cart/i }).click();
     await expect(page.locator("header").getByText(/cart\s*1/i)).toBeVisible();
 
-    // 5. Cart → Checkout
+    // Open checkout
     await page.goto("/cart");
     await page.getByRole("link", { name: /^checkout$/i }).click();
     await expect(page).toHaveURL("/checkout");
 
-    // 6. Fill checkout form. Email is pre-filled from session.
-    await page.getByLabel("Name").fill("Test User");
-    await page.getByLabel("Address Line 1").fill("123 Main St");
-    await page.getByLabel("City").fill("Springfield");
-    await page.getByLabel("State").fill("IL");
-    await page.getByLabel("Postal Code").fill("62701");
-    await page.getByLabel("Country").fill("US");
-    await page.getByLabel("Card Number").fill("4242 4242 4242 4242");
-    await page.getByLabel("Expiry (MM/YY)").fill("12/30");
-    await page.getByLabel("CVC").fill("123");
-
-    // 7. Place order → success page with id
     await page.getByRole("button", { name: /place order/i }).click();
     await expect(page).toHaveURL(/\/checkout\/success\?id=/);
     await expect(
       page.getByRole("heading", { name: "Order placed!" }),
     ).toBeVisible();
+    const orderId = new URL(page.url()).searchParams.get("id");
+    expect(orderId).toBeTruthy();
+    const response = await request.get(`${orderURL}/v1/orders/${orderId}`);
+    await expect(response).toBeOK();
+    expect(await response.json()).toMatchObject({
+      id: orderId,
+      items: [expect.objectContaining({ productId: product.id, quantity: 1 })],
+    });
+    await page.reload();
+    await expect(page.getByText(`Order #${orderId}`)).toBeVisible();
   });
 });

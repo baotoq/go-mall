@@ -52,6 +52,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   callbacks: {
     ...authConfig.callbacks,
     session({ session, token }) {
+      if (session.user && token.sub) session.user.id = token.sub;
       if (token.access_token) session.access_token = token.access_token;
       if (token.error) session.error = token.error;
       return session;

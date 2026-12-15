@@ -19,25 +19,6 @@ export async function headphones(request: APIRequestContext) {
   return product;
 }
 
-export async function createCart(request: APIRequestContext) {
-  const product = await headphones(request);
-  const sessionId = randomUUID();
-  const response = await request.post(
-    `${cartURL}/v1/carts/${sessionId}/items`,
-    {
-      data: {
-        product_id: product.id,
-        name: product.name,
-        price_cents: Number(product.priceCents),
-        currency: "USD",
-        quantity: 1,
-      },
-    },
-  );
-  await expect(response).toBeOK();
-  return sessionId;
-}
-
 export async function signIn(page: Page, request: APIRequestContext) {
   const email = `e2e-${randomUUID()}@example.com`;
   const password = "TestPass123!";

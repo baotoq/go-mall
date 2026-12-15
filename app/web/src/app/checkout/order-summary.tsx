@@ -1,8 +1,6 @@
 import { Separator } from "@/components/ui/separator";
 import type { CartItem } from "@/store/cart";
 
-const SHIPPING_CENTS = 599;
-
 interface OrderSummaryProps {
   items: CartItem[];
 }
@@ -12,7 +10,6 @@ export function OrderSummary({ items }: OrderSummaryProps) {
     (acc, item) => acc + item.priceCents * item.quantity,
     0,
   );
-  const totalCents = subtotalCents + SHIPPING_CENTS;
 
   return (
     <div className="rounded-xl border bg-card p-6 space-y-4 sticky top-4">
@@ -33,20 +30,9 @@ export function OrderSummary({ items }: OrderSummaryProps) {
         ))}
       </div>
       <Separator />
-      <div className="space-y-2 text-sm">
-        <div className="flex justify-between">
-          <span className="text-muted-foreground">Subtotal</span>
-          <span>${(subtotalCents / 100).toFixed(2)}</span>
-        </div>
-        <div className="flex justify-between">
-          <span className="text-muted-foreground">Shipping</span>
-          <span>${(SHIPPING_CENTS / 100).toFixed(2)}</span>
-        </div>
-      </div>
-      <Separator />
       <div className="flex justify-between font-bold text-base">
         <span>Total</span>
-        <span>${(totalCents / 100).toFixed(2)}</span>
+        <span>${(subtotalCents / 100).toFixed(2)}</span>
       </div>
     </div>
   );

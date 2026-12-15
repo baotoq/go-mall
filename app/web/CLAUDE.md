@@ -15,7 +15,7 @@ npm run lint        # biome check
 npm run format      # biome format --write — run after editing
 npm test            # vitest run (jsdom; co-located `__tests__/` + `*.test.ts(x)`)
 npm run test:watch  # vitest watch
-npm run test:e2e    # playwright (auto-starts dev server with MOCK_ORDER_SERVICE=true)
+npm run test:e2e    # Playwright (starts the full Aspire stack)
 ```
 
 Run a single vitest file or test name:
@@ -53,61 +53,18 @@ npx playwright test --grep "completes checkout"
 - `src/app/(auth)/signin`, `(auth)/signup` — auth pages (route group, no URL prefix).
 - `src/app/products`, `cart`, `checkout`, `checkout/success` — user pages.
 - `src/app/api/auth/[...nextauth]` — NextAuth handlers.
-- `src/app/api/ucp/...` and `api/mcp/[transport]` — UCP REST + MCP transports.
 - `src/app/checkout/checkout-client.tsx` is the client form; `page.tsx` is the server entry that hydrates it. `sections/` holds form steps.
 
 ### State
 
 Zustand store in `src/store/cart.ts` (with sibling `cart.test.ts`) — guest-cart session id and item state. Server cart truth lives in the Go cart service; the store mirrors locally for UX.
 
-## UCP (Universal Commerce Protocol)
+## Storefront checkout
 
-`app/web/` is a UCP v2026-01-11 **business node**. UCP routes are always enabled.
-
-### Env vars
-
-| Var | Default | Purpose |
-|-----|---------|---------|
-| `UCP_DOMAIN` | `localhost:3000` | Domain in `/.well-known/ucp` |
-| `ORDER_API_URL` | `http://localhost:8004` | Go order service (server-only — **never** prefix with `NEXT_PUBLIC_`) |
-| `UCP_ALLOWED_ORIGINS` | `http://localhost:3000` | CORS allowlist |
-| `MOCK_ORDER_SERVICE` | `false` | When `true`, `createOrder` returns `{ id: "mock_<first-8>" }` instead of calling `ORDER_API_URL` |
-
-For local checkout without the Go order service: set `MOCK_ORDER_SERVICE=true` in `.env.local`. Playwright already sets this in `playwright.config.ts`. **Never set `MOCK_ORDER_SERVICE` in production.**
-
-### Routes
-
-| Route | Description |
-|-------|-------------|
-| `GET /.well-known/ucp` | Discovery profile (built from `ucp.config.json`) |
-| `POST /api/ucp/checkout` | Create session → returns `session_id` in JSON body |
-| `GET /api/ucp/checkout/[id]` | Fetch session |
-| `PATCH /api/ucp/checkout/[id]` | Update buyer info |
-| `POST /api/ucp/checkout/[id]?action=complete` | Complete → calls Go order service |
-| `GET/POST /api/mcp/[transport]` | MCP JSON-RPC |
-
-### Session model
-
-- Sessions identified by UUID returned in JSON body as `session_id` (cross-origin safe — no cookies).
-- Callers must pass `X-UCP-Session: <uuid>` on subsequent requests.
-- Anonymous: `user_id = "guest"` (Go order service rejects empty `user_id`).
-- 30-min TTL, **in-memory store only** — not production-safe.
-
-### Source layout
-
-```
-src/lib/ucp/
-  config.ts              typed ucp.config.json re-export
-  types/checkout.ts      CheckoutSession, CheckoutStatus
-  schemas/checkout.ts    Zod schemas for handler input validation
-  store.ts               in-memory session + idempotency store
-  profile.ts             /.well-known/ucp generator
-  negotiation.ts         parseUCPAgent, negotiateCapabilities
-  response.ts            wrapResponse, errorResponse
-  cors.ts                CORS helpers honoring UCP_ALLOWED_ORIGINS
-  handlers/{checkout,order,fulfillment,discount}.ts
-  transports/mcp-tools.ts
-```
+The checkout server action reads the cart and submits it to the Go order
+service using the signed-in customer's ID. The receipt reads the persisted
+order and checks ownership. Set `ORDER_API_URL` on the server to override the
+default `http://localhost:8004`.
 
 ## Testing & Verification
 

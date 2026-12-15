@@ -5,7 +5,7 @@ vi.mock("@/auth.config", () => ({ authConfig: {} }));
 
 const { config } = await import("../../proxy");
 
-describe("proxy.ts matcher excludes UCP and MCP routes", () => {
+describe("proxy.ts matcher", () => {
   const { matcher } = config;
 
   function matches(path: string): boolean {
@@ -25,15 +25,7 @@ describe("proxy.ts matcher excludes UCP and MCP routes", () => {
     expect(matches("/cart/items")).toBe(true);
   });
 
-  it("does NOT match /api/ucp/test", () => {
-    expect(matches("/api/ucp/test")).toBe(false);
-  });
-
-  it("does NOT match /api/mcp/test", () => {
-    expect(matches("/api/mcp/test")).toBe(false);
-  });
-
-  it("does NOT match /api/ucp/checkout", () => {
-    expect(matches("/api/ucp/checkout")).toBe(false);
+  it("leaves public storefront routes outside the cart matcher", () => {
+    expect(matches("/products")).toBe(false);
   });
 });

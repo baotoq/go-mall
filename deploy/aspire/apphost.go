@@ -127,7 +127,6 @@ func main() {
 		WithEnvironment("NEXT_PUBLIC_API_URL", apps["catalog"].GetEndpoint("http")).
 		WithEnvironment("NEXT_PUBLIC_CART_API_URL", apps["cart"].GetEndpoint("http")).
 		WithEnvironment("ORDER_API_URL", apps["order"].GetEndpoint("http")).
-		WithEnvironment("MOCK_ORDER_SERVICE", "false").
 		WaitFor(keycloak).
 		WaitFor(apps["catalog"]).
 		WaitFor(apps["cart"]).
