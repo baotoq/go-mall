@@ -113,6 +113,5 @@ Order saga is implemented as a durable workflow via Dapr Workflow runtime backed
 
 ## Links
 
-- Plan: `.omc/plans/order-saga-dapr-workflow.md`
 - Runbook: `app/order/docs/runbook-saga.md`
 - ADR: see §11 of the plan doc

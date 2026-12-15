@@ -41,8 +41,6 @@ deploy/helm/tmpcharts/
 # Git worktrees
 .worktrees/
 .claude/worktrees/
-**/.omc/*
-!.omc/plans
 .playwright-mcp/
 
 # Generated Aspire SDK and local state
