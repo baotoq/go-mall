@@ -3,12 +3,13 @@ package dapr
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"runtime/debug"
 
 	daprcommon "github.com/dapr/go-sdk/service/common"
-	"github.com/go-kratos/kratos/v2/log"
 )
 
 // Subscription is one entry in the /dapr/subscribe JSON response.
@@ -53,8 +54,7 @@ func TopicHandler(h daprcommon.TopicEventHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if rec := recover(); rec != nil {
-				log.NewHelper(log.DefaultLogger).Errorf("dapr topic handler panic: %v\n%s",
-					rec, debug.Stack())
+				slog.Default().Error(fmt.Sprintf("dapr topic handler panic: %v\n%s", rec, debug.Stack()))
 				http.Error(w, "internal error", http.StatusInternalServerError)
 			}
 		}()

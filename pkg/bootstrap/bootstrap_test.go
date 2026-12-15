@@ -1,10 +1,10 @@
 package bootstrap_test
 
 import (
+	"log/slog"
 	"testing"
 
-	"github.com/go-kratos/kratos/v2"
-	"github.com/go-kratos/kratos/v2/log"
+	"github.com/go-kratos/kratos/v3"
 	"github.com/stretchr/testify/assert"
 
 	"gomall/pkg/bootstrap"
@@ -14,7 +14,7 @@ func TestNewApp_AppliesNameAndVersion(t *testing.T) {
 	// Arrange
 	env := &bootstrap.Env{
 		ID:     "x",
-		Logger: log.DefaultLogger,
+		Logger: slog.Default(),
 	}
 
 	// Act
@@ -28,7 +28,7 @@ func TestNewApp_AppliesUserOpts(t *testing.T) {
 	// Arrange
 	env := &bootstrap.Env{
 		ID:     "y",
-		Logger: log.DefaultLogger,
+		Logger: slog.Default(),
 	}
 
 	// Act — pass an extra option via the variadic path; empty server list is allowed

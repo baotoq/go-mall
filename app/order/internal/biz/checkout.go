@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 
 	"github.com/dapr/durabletask-go/api/protos"
 	"github.com/dapr/durabletask-go/workflow"
-	"github.com/go-kratos/kratos/v2/log"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -51,7 +51,7 @@ type StoredCheckout struct {
 type CheckoutUsecase struct {
 	wfc      *workflow.Client
 	idemRepo IdempotencyKeyRepo
-	log      *log.Helper
+	log      *slog.Logger
 	cfg      SagaConfig
 }
 
@@ -60,12 +60,12 @@ func NewCheckoutUsecase(
 	wfc *workflow.Client,
 	idemRepo IdempotencyKeyRepo,
 	cfg SagaConfig,
-	logger log.Logger,
+	logger *slog.Logger,
 ) *CheckoutUsecase {
 	return &CheckoutUsecase{
 		wfc:      wfc,
 		idemRepo: idemRepo,
-		log:      log.NewHelper(logger),
+		log:      logger,
 		cfg:      cfg,
 	}
 }
@@ -86,7 +86,7 @@ func (uc *CheckoutUsecase) Schedule(ctx context.Context, in CheckoutInput) (chec
 	if uc.idemRepo != nil {
 		stored, hit, gerr := uc.idemRepo.Get(ctx, in.IdempotencyKey)
 		if gerr != nil {
-			uc.log.WithContext(ctx).Errorf("idem key lookup: %v", gerr)
+			uc.log.ErrorContext(ctx, "idem key lookup failed", "err", gerr)
 			// non-fatal: proceed to schedule
 		} else if hit {
 			if stored.UserID != in.UserID {
@@ -132,7 +132,7 @@ func (uc *CheckoutUsecase) Schedule(ctx context.Context, in CheckoutInput) (chec
 			CheckoutID: id,
 			UserID:     in.UserID,
 		}); putErr != nil {
-			uc.log.WithContext(ctx).Errorf("idem key put: %v", putErr)
+			uc.log.ErrorContext(ctx, "idem key put failed", "err", putErr)
 			// non-fatal: the workflow is already scheduled
 		}
 	}
@@ -201,7 +201,7 @@ func (uc *CheckoutUsecase) Status(ctx context.Context, checkoutID string) (Check
 			if jsonErr := json.Unmarshal([]byte(raw), &cr); jsonErr == nil {
 				result = cr
 			} else {
-				uc.log.WithContext(ctx).Warnf("checkout Status: decode workflow output: %v", jsonErr)
+				uc.log.WarnContext(ctx, "checkout Status: decode workflow output failed", "err", jsonErr)
 			}
 		}
 	}

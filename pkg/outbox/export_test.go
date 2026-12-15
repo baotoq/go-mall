@@ -3,11 +3,10 @@ package outbox
 import (
 	"context"
 	"database/sql"
-
-	"github.com/go-kratos/kratos/v2/log"
+	"log/slog"
 )
 
-func NewWithPublisher(db *sql.DB, pub publisher, cfg Config, logger log.Logger) (*Client, error) {
+func NewWithPublisher(db *sql.DB, pub publisher, cfg Config, logger *slog.Logger) (*Client, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -15,7 +14,7 @@ func NewWithPublisher(db *sql.DB, pub publisher, cfg Config, logger log.Logger) 
 		db:     db,
 		pub:    pub,
 		cfg:    cfg,
-		log:    log.NewHelper(logger),
+		log:    logger,
 		stopCh: make(chan struct{}),
 		doneCh: make(chan struct{}),
 	}, nil

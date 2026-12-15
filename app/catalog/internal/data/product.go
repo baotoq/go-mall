@@ -2,23 +2,23 @@ package data
 
 import (
 	"context"
+	"log/slog"
 
 	"gomall/app/catalog/internal/biz"
 	"gomall/app/catalog/internal/data/ent"
 	"gomall/app/catalog/internal/data/ent/predicate"
 	entproduct "gomall/app/catalog/internal/data/ent/product"
 
-	"github.com/go-kratos/kratos/v2/log"
 	"github.com/google/uuid"
 )
 
 type productRepo struct {
 	data *Data
-	log  *log.Helper
+	log  *slog.Logger
 }
 
-func NewProductRepo(data *Data, logger log.Logger) biz.ProductRepo {
-	return &productRepo{data: data, log: log.NewHelper(logger)}
+func NewProductRepo(data *Data, logger *slog.Logger) biz.ProductRepo {
+	return &productRepo{data: data, log: logger}
 }
 
 func (r *productRepo) Save(ctx context.Context, p *biz.Product) (*biz.Product, error) {

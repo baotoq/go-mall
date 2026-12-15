@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"testing"
 	"time"
 
-	"github.com/go-kratos/kratos/v2/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
@@ -77,7 +77,7 @@ func TestCheckout_DuplicateSameUser_returnsCachedCheckout(t *testing.T) {
 
 	// NewCheckoutUsecase requires a *workflow.Client; pass nil — the idempotency
 	// fast-path returns before touching the client.
-	uc := biz.NewCheckoutUsecase(nil, idem, defaultSagaCfg(), noopLogger{})
+	uc := biz.NewCheckoutUsecase(nil, idem, defaultSagaCfg(), noopLogger())
 
 	in := checkoutInput(storedKey, storedUserID)
 
@@ -101,7 +101,7 @@ func TestCheckout_DuplicateDifferentUser_returnsError(t *testing.T) {
 		UserID:     "user-original",
 	}
 
-	uc := biz.NewCheckoutUsecase(nil, idem, defaultSagaCfg(), noopLogger{})
+	uc := biz.NewCheckoutUsecase(nil, idem, defaultSagaCfg(), noopLogger())
 	in := checkoutInput(storedKey, "user-different")
 
 	// Act
@@ -115,7 +115,7 @@ func TestCheckout_DuplicateDifferentUser_returnsError(t *testing.T) {
 // (service-layer guard; Schedule returns an error immediately).
 func TestCheckout_EmptyIdempotencyKey_returnsError(t *testing.T) {
 	// Arrange
-	uc := biz.NewCheckoutUsecase(nil, newStubIdempotencyKeyRepo(), defaultSagaCfg(), noopLogger{})
+	uc := biz.NewCheckoutUsecase(nil, newStubIdempotencyKeyRepo(), defaultSagaCfg(), noopLogger())
 	in := checkoutInput("", "user-1")
 
 	// Act
@@ -217,7 +217,7 @@ func TestCheckout_DuplicateSameUser_emptyOrderID_attemptsRecovery(t *testing.T) 
 		UserID:     "user-1",
 		OrderID:    "", // empty — triggers recovery attempt
 	}
-	uc := biz.NewCheckoutUsecase(nil, idem, defaultSagaCfg(), noopLogger{})
+	uc := biz.NewCheckoutUsecase(nil, idem, defaultSagaCfg(), noopLogger())
 	in := checkoutInput(storedKey, "user-1")
 
 	// Act
@@ -232,7 +232,7 @@ func TestCheckout_DuplicateSameUser_emptyOrderID_attemptsRecovery(t *testing.T) 
 func TestCheckout_zeroMaxPaymentAttempts_returnsError(t *testing.T) {
 	cfg := defaultSagaCfg()
 	cfg.MaxPaymentAttempts = 0
-	uc := biz.NewCheckoutUsecase(nil, newStubIdempotencyKeyRepo(), cfg, noopLogger{})
+	uc := biz.NewCheckoutUsecase(nil, newStubIdempotencyKeyRepo(), cfg, noopLogger())
 	in := checkoutInput("new-key-h1", "user-1")
 
 	_, _, err := uc.Schedule(context.Background(), in)
@@ -254,7 +254,4 @@ func TestCheckout_unwrapAll_joinedErrors_detectsAlreadyExists(t *testing.T) {
 	assert.Equal(t, codes.AlreadyExists, st.Code())
 }
 
-// noopLogger satisfies log.Logger for tests.
-type noopLogger struct{}
-
-func (noopLogger) Log(_ log.Level, _ ...any) error { return nil }
+func noopLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }

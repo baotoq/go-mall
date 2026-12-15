@@ -2,6 +2,7 @@ package data
 
 import (
 	"context"
+	"log/slog"
 
 	"gomall/app/payment/internal/biz"
 	"gomall/app/payment/internal/data/ent"
@@ -9,17 +10,16 @@ import (
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
-	"github.com/go-kratos/kratos/v2/log"
 	"github.com/google/uuid"
 )
 
 type paymentRepo struct {
 	data *Data
-	log  *log.Helper
+	log  *slog.Logger
 }
 
-func NewPaymentRepo(data *Data, logger log.Logger) biz.PaymentRepo {
-	return &paymentRepo{data: data, log: log.NewHelper(logger)}
+func NewPaymentRepo(data *Data, logger *slog.Logger) biz.PaymentRepo {
+	return &paymentRepo{data: data, log: logger}
 }
 
 func (r *paymentRepo) Create(ctx context.Context, p *biz.Payment) (*biz.Payment, error) {

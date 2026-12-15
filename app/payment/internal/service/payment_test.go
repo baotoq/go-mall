@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	kerrors "github.com/go-kratos/kratos/v2/errors"
-	kratstransport "github.com/go-kratos/kratos/v2/transport"
+	kerrors "github.com/go-kratos/kratos/v3/errors"
+	kratstransport "github.com/go-kratos/kratos/v3/transport"
 
 	v1 "gomall/api/payment/v1"
 	"gomall/app/payment/internal/biz"
@@ -20,10 +20,16 @@ import (
 // fakeTransportHeader implements transport.Header for tests.
 type fakeTransportHeader map[string]string
 
-func (h fakeTransportHeader) Get(key string) string      { return h[key] }
-func (h fakeTransportHeader) Set(key, value string)      { h[key] = value }
-func (h fakeTransportHeader) Add(key, value string)      { h[key] = value }
-func (h fakeTransportHeader) Keys() []string             { keys := make([]string, 0, len(h)); for k := range h { keys = append(keys, k) }; return keys }
+func (h fakeTransportHeader) Get(key string) string { return h[key] }
+func (h fakeTransportHeader) Set(key, value string) { h[key] = value }
+func (h fakeTransportHeader) Add(key, value string) { h[key] = value }
+func (h fakeTransportHeader) Keys() []string {
+	keys := make([]string, 0, len(h))
+	for k := range h {
+		keys = append(keys, k)
+	}
+	return keys
+}
 func (h fakeTransportHeader) Values(key string) []string { return []string{h[key]} }
 
 // fakeTransport implements transport.Transporter for tests.

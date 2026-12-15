@@ -2,23 +2,23 @@ package data
 
 import (
 	"context"
+	"log/slog"
 
 	"gomall/app/cart/internal/biz"
 	"gomall/app/cart/internal/data/ent"
 	entcart "gomall/app/cart/internal/data/ent/cart"
 	entcartitem "gomall/app/cart/internal/data/ent/cartitem"
 
-	"github.com/go-kratos/kratos/v2/log"
 	"github.com/google/uuid"
 )
 
 type cartRepo struct {
 	data *Data
-	log  *log.Helper
+	log  *slog.Logger
 }
 
-func NewCartRepo(data *Data, logger log.Logger) biz.CartRepo {
-	return &cartRepo{data: data, log: log.NewHelper(logger)}
+func NewCartRepo(data *Data, logger *slog.Logger) biz.CartRepo {
+	return &cartRepo{data: data, log: logger}
 }
 
 func (r *cartRepo) FindOrCreateBySession(ctx context.Context, sessionID string) (*biz.Cart, error) {
@@ -235,15 +235,15 @@ func entToCart(c *ent.Cart) *biz.Cart {
 
 func entToCartItem(ci *ent.CartItem) *biz.CartItem {
 	item := &biz.CartItem{
-		ID:        ci.ID,
-		CartID:    ci.CartID,
-		ProductID: ci.ProductID,
-		Name:      ci.Name,
+		ID:         ci.ID,
+		CartID:     ci.CartID,
+		ProductID:  ci.ProductID,
+		Name:       ci.Name,
 		PriceCents: ci.PriceCents,
-		Currency:  ci.Currency,
-		Quantity:  ci.Quantity,
-		CreatedAt: ci.CreatedAt,
-		UpdatedAt: ci.UpdatedAt,
+		Currency:   ci.Currency,
+		Quantity:   ci.Quantity,
+		CreatedAt:  ci.CreatedAt,
+		UpdatedAt:  ci.UpdatedAt,
 	}
 	item.SubtotalCents = item.PriceCents * int64(item.Quantity)
 	if ci.ImageURL != nil {

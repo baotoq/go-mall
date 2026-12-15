@@ -3,10 +3,9 @@ package secrets
 import (
 	"context"
 	"errors"
-	"io"
+	"log/slog"
 	"testing"
 
-	"github.com/go-kratos/kratos/v2/log"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -20,7 +19,7 @@ func (m *mockSecretStore) GetSecret(_ context.Context, storeName, key string, _ 
 	return m.getSecretFn(storeName, key)
 }
 
-func noopLogger() log.Logger { return log.NewStdLogger(io.Discard) }
+func noopLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }
 
 func TestLoadSecrets_Success(t *testing.T) {
 	// Arrange

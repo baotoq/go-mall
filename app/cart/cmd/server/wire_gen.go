@@ -7,13 +7,13 @@
 package main
 
 import (
-	"github.com/go-kratos/kratos/v2"
-	"github.com/go-kratos/kratos/v2/log"
+	"github.com/go-kratos/kratos/v3"
 	"gomall/app/cart/internal/biz"
 	"gomall/app/cart/internal/conf"
 	"gomall/app/cart/internal/data"
 	"gomall/app/cart/internal/server"
 	"gomall/app/cart/internal/service"
+	"log/slog"
 )
 
 import (
@@ -22,7 +22,7 @@ import (
 
 // Injectors from wire.go:
 
-func wireApp(confServer *conf.Server, confData *conf.Data, logger log.Logger) (*kratos.App, func(), error) {
+func wireApp(confServer *conf.Server, confData *conf.Data, logger *slog.Logger) (*kratos.App, func(), error) {
 	dataData, cleanup, err := data.NewData(confData, logger)
 	if err != nil {
 		return nil, nil, err

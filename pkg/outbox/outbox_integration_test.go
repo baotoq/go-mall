@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"sync"
 	"testing"
@@ -12,7 +13,6 @@ import (
 
 	dapr "github.com/dapr/go-sdk/client"
 	"github.com/dapr/go-sdk/service/common"
-	kratoslog "github.com/go-kratos/kratos/v2/log"
 	_ "github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -75,7 +75,7 @@ func TestMain(m *testing.M) {
 
 func applyTestSchema(ctx context.Context) error {
 	cfg := outbox.DefaultConfig()
-	client, err := outbox.NewWithPublisher(testDB, &fakePub{}, cfg, kratoslog.DefaultLogger)
+	client, err := outbox.NewWithPublisher(testDB, &fakePub{}, cfg, slog.Default())
 	if err != nil {
 		return err
 	}
@@ -95,8 +95,8 @@ func defaultCfg() outbox.Config {
 	return cfg
 }
 
-func noopLogger() kratoslog.Logger {
-	return kratoslog.DefaultLogger
+func noopLogger() *slog.Logger {
+	return slog.Default()
 }
 
 // fakePub implements the unexported publisher interface via outbox_test package.

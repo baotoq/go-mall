@@ -3,10 +3,10 @@ package secrets
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
-	"github.com/cenkalti/backoff/v4"
-	"github.com/go-kratos/kratos/v2/log"
+	"github.com/cenkalti/backoff/v5"
 )
 
 // SecretStore is the interface for retrieving secrets from a store.
@@ -46,7 +46,7 @@ func WithInterval(d time.Duration) Option {
 // LoadSecrets retries GetSecret until the secret store is ready and returns
 // the raw secret map. Defaults: storeName="secretstore", key="secrets",
 // maxAttempts=5. Returns an error when exhausted.
-func LoadSecrets(dc SecretStore, logger log.Logger, opts ...Option) (map[string]string, error) {
+func LoadSecrets(dc SecretStore, logger *slog.Logger, opts ...Option) (map[string]string, error) {
 	o := &options{
 		storeName:   "secretstore",
 		key:         "secrets",
@@ -57,24 +57,18 @@ func LoadSecrets(dc SecretStore, logger log.Logger, opts ...Option) (map[string]
 		opt(o)
 	}
 
-	helper := log.NewHelper(logger)
-	var secret map[string]string
-
-	err := backoff.RetryNotify(
-		func() error {
+	secret, err := backoff.Retry(context.Background(),
+		func() (map[string]string, error) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			s, err := dc.GetSecret(ctx, o.storeName, o.key, nil)
-			if err != nil {
-				return err
-			}
-			secret = s
-			return nil
+			return dc.GetSecret(ctx, o.storeName, o.key, nil)
 		},
-		backoff.WithMaxRetries(backoff.NewConstantBackOff(o.interval), uint64(o.maxAttempts-1)),
-		func(err error, d time.Duration) {
-			helper.Infof("waiting for secret store: %v (retry in %s)", err, d)
-		},
+		backoff.WithBackOff(backoff.NewConstantBackOff(o.interval)),
+		backoff.WithMaxTries(uint(o.maxAttempts)),
+		backoff.WithMaxElapsedTime(0),
+		backoff.WithNotify(func(err error, d time.Duration) {
+			logger.Info("waiting for secret store", "err", err, "retry_in", d)
+		}),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("secret store not ready after %ds: %w", o.maxAttempts*5, err)

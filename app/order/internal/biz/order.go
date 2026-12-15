@@ -7,7 +7,7 @@ import (
 
 	orderv1 "gomall/api/order/v1"
 
-	"github.com/go-kratos/kratos/v2/errors"
+	"github.com/go-kratos/kratos/v3/errors"
 	"github.com/google/uuid"
 )
 

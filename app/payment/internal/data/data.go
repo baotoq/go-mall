@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"os"
 	"time"
 
@@ -13,7 +14,6 @@ import (
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
-	"github.com/go-kratos/kratos/v2/log"
 	"github.com/google/wire"
 	_ "github.com/lib/pq"
 )
@@ -56,7 +56,7 @@ func NewOutboxPublisher(c *outbox.Client) biz.OutboxPublisher {
 	return &outboxPub{c: c}
 }
 
-func NewData(sqlDB *sql.DB, ob *outbox.Client, logger log.Logger) (*Data, func(), error) {
+func NewData(sqlDB *sql.DB, ob *outbox.Client, logger *slog.Logger) (*Data, func(), error) {
 	drv := entsql.OpenDB(dialect.Postgres, sqlDB)
 	client := ent.NewClient(ent.Driver(drv))
 
@@ -72,7 +72,7 @@ func NewData(sqlDB *sql.DB, ob *outbox.Client, logger log.Logger) (*Data, func()
 	}
 	cleanup := func() {
 		if err := client.Close(); err != nil {
-			log.NewHelper(logger).Error(err)
+			logger.Error("close database", "err", err)
 		}
 	}
 	return &Data{db: client, sqlDB: sqlDB}, cleanup, nil

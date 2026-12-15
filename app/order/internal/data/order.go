@@ -2,6 +2,7 @@ package data
 
 import (
 	"context"
+	"log/slog"
 
 	"gomall/app/order/internal/biz"
 	"gomall/app/order/internal/data/ent"
@@ -10,7 +11,6 @@ import (
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
-	"github.com/go-kratos/kratos/v2/log"
 	"github.com/google/uuid"
 )
 
@@ -29,11 +29,11 @@ func (r *orderRepo) GetByWorkflowInstanceID(ctx context.Context, workflowInstanc
 
 type orderRepo struct {
 	data *Data
-	log  *log.Helper
+	log  *slog.Logger
 }
 
-func NewOrderRepo(data *Data, logger log.Logger) biz.OrderRepo {
-	return &orderRepo{data: data, log: log.NewHelper(logger)}
+func NewOrderRepo(data *Data, logger *slog.Logger) biz.OrderRepo {
+	return &orderRepo{data: data, log: logger}
 }
 
 func (r *orderRepo) Create(ctx context.Context, o *biz.Order) (*biz.Order, error) {

@@ -10,11 +10,11 @@ package server
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/go-kratos/kratos/v2/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -24,9 +24,9 @@ import (
 // --- stub repo ---
 
 type stubPaymentRepo struct {
-	byWorkflow *biz.Payment // returned by GetByWorkflowAndAttempt (nil = not found)
-	byWorkflowErr error     // error to return from GetByWorkflowAndAttempt
-	created    []*biz.Payment
+	byWorkflow    *biz.Payment // returned by GetByWorkflowAndAttempt (nil = not found)
+	byWorkflowErr error        // error to return from GetByWorkflowAndAttempt
+	created       []*biz.Payment
 }
 
 func (r *stubPaymentRepo) Create(_ context.Context, p *biz.Payment) (*biz.Payment, error) {
@@ -91,7 +91,7 @@ func newTestPaymentSubscriber(repo biz.PaymentRepo) *PaymentSubscriber {
 	uc := biz.NewPaymentUsecase(repo, nopSubOutbox{})
 	return &PaymentSubscriber{
 		uc:  uc,
-		log: log.NewHelper(log.DefaultLogger),
+		log: slog.Default(),
 	}
 }
 

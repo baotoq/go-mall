@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { auth } from "@/auth";
 import { getCart } from "@/lib/api";
+import { PROTOBUF_JSON } from "@/lib/kratos";
 import { orderReceiptSchema, orderURL } from "@/lib/orders";
 
 export async function placeOrder(cartSessionId: string) {
@@ -28,7 +29,7 @@ export async function placeOrder(cartSessionId: string) {
   try {
     const response = await fetch(orderURL, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { Accept: PROTOBUF_JSON, "Content-Type": PROTOBUF_JSON },
       body: JSON.stringify({
         user_id: userId,
         session_id: cartSessionId,

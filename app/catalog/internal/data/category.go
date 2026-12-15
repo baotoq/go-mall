@@ -2,22 +2,22 @@ package data
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 
 	"gomall/app/catalog/internal/biz"
 	"gomall/app/catalog/internal/data/ent"
 
-	"github.com/go-kratos/kratos/v2/log"
 	"github.com/google/uuid"
 )
 
 type categoryRepo struct {
 	data *Data
-	log  *log.Helper
+	log  *slog.Logger
 }
 
-func NewCategoryRepo(data *Data, logger log.Logger) biz.CategoryRepo {
-	return &categoryRepo{data: data, log: log.NewHelper(logger)}
+func NewCategoryRepo(data *Data, logger *slog.Logger) biz.CategoryRepo {
+	return &categoryRepo{data: data, log: logger}
 }
 
 func (r *categoryRepo) Save(ctx context.Context, c *biz.Category) (*biz.Category, error) {

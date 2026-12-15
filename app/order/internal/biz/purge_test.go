@@ -57,7 +57,7 @@ func (r *stubCompletedWorkflowRepo) awaitOnce(t *testing.T) {
 
 func TestNewPurgeService_nilConfig_defaultsTo6h(t *testing.T) {
 	// Arrange + Act
-	svc := biz.NewPurgeService(nil, newStubCompletedWorkflowRepo(), nil, noopLogger{})
+	svc := biz.NewPurgeService(nil, newStubCompletedWorkflowRepo(), nil, noopLogger())
 
 	// Assert — only Stop to observe that the zero-value cancel is safe
 	require.NoError(t, svc.Stop(context.Background()))
@@ -68,7 +68,7 @@ func TestNewPurgeService_zeroInterval_defaultsTo6h(t *testing.T) {
 	sagaCfg := &conf.Saga{PurgeInterval: durationpb.New(0)}
 
 	// Act + Assert — service constructs without error; Stop is safe
-	svc := biz.NewPurgeService(nil, newStubCompletedWorkflowRepo(), sagaCfg, noopLogger{})
+	svc := biz.NewPurgeService(nil, newStubCompletedWorkflowRepo(), sagaCfg, noopLogger())
 	require.NoError(t, svc.Stop(context.Background()))
 }
 
@@ -78,7 +78,7 @@ func TestNewPurgeService_customInterval(t *testing.T) {
 	repo := newStubCompletedWorkflowRepo()
 
 	// Act — start with a 1ms interval; at least one tick should fire quickly
-	svc := biz.NewPurgeService(nil, repo, sagaCfg, noopLogger{})
+	svc := biz.NewPurgeService(nil, repo, sagaCfg, noopLogger())
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)
 	go func() { errCh <- svc.Start(ctx) }()
@@ -92,7 +92,7 @@ func TestNewPurgeService_customInterval(t *testing.T) {
 
 func TestPurgeService_Stop_beforeStart_noPanic(t *testing.T) {
 	// Arrange — Stop without a preceding Start must not panic (cancel is nil)
-	svc := biz.NewPurgeService(nil, newStubCompletedWorkflowRepo(), nil, noopLogger{})
+	svc := biz.NewPurgeService(nil, newStubCompletedWorkflowRepo(), nil, noopLogger())
 
 	// Act + Assert
 	assert.NotPanics(t, func() {
@@ -103,7 +103,7 @@ func TestPurgeService_Stop_beforeStart_noPanic(t *testing.T) {
 func TestPurgeService_Start_contextCancelled_returnsNil(t *testing.T) {
 	// Arrange
 	sagaCfg := &conf.Saga{PurgeInterval: durationpb.New(1 * time.Hour)}
-	svc := biz.NewPurgeService(nil, newStubCompletedWorkflowRepo(), sagaCfg, noopLogger{})
+	svc := biz.NewPurgeService(nil, newStubCompletedWorkflowRepo(), sagaCfg, noopLogger())
 	ctx, cancel := context.WithCancel(context.Background())
 
 	// Act — cancel before any tick fires
@@ -125,7 +125,7 @@ func TestPurgeService_Start_listError_continuesLoop(t *testing.T) {
 	sagaCfg := &conf.Saga{PurgeInterval: durationpb.New(1 * time.Millisecond)}
 	repo := newStubCompletedWorkflowRepo()
 	repo.listErr = errors.New("db unavailable")
-	svc := biz.NewPurgeService(nil, repo, sagaCfg, noopLogger{})
+	svc := biz.NewPurgeService(nil, repo, sagaCfg, noopLogger())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)
@@ -145,7 +145,7 @@ func TestPurgeService_Start_emptyList_noWfcCalled(t *testing.T) {
 	repo := newStubCompletedWorkflowRepo()
 	repo.listIDs = []string{}
 
-	svc := biz.NewPurgeService(nil, repo, sagaCfg, noopLogger{})
+	svc := biz.NewPurgeService(nil, repo, sagaCfg, noopLogger())
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)
 	go func() { errCh <- svc.Start(ctx) }()

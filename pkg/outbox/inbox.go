@@ -30,7 +30,7 @@ func (c *Client) Subscribe(topic string, handler Handler) common.TopicEventHandl
 		messageID := e.ID
 		if messageID == "" {
 			messageID = uuid.NewString()
-			c.log.Warnf("outbox inbox: received event without ID on topic %s; generated fallback %s", topic, messageID)
+			c.log.Warn(fmt.Sprintf("outbox inbox: received event without ID on topic %s; generated fallback %s", topic, messageID))
 		}
 
 		var processedAt sql.NullTime
@@ -78,7 +78,7 @@ func (c *Client) Subscribe(topic string, handler Handler) common.TopicEventHandl
 			// Roll back the inbox claim using a fresh context — the handler ctx may be cancelled.
 			rollbackCtx, rollbackCancel := context.WithTimeout(context.Background(), 5*time.Second)
 			if _, dbErr := c.db.ExecContext(rollbackCtx, inboxRollbackSQL, messageID); dbErr != nil {
-				c.log.Errorf("outbox inbox: rollback failed for %s: %v", messageID, dbErr)
+				c.log.Error(fmt.Sprintf("outbox inbox: rollback failed for %s: %v", messageID, dbErr))
 			}
 			rollbackCancel()
 			return true, handlerErr
@@ -87,7 +87,7 @@ func (c *Client) Subscribe(topic string, handler Handler) common.TopicEventHandl
 		// Mark done using a fresh context so a cancelled request ctx doesn't orphan the row.
 		markCtx, markCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		if _, dbErr := c.db.ExecContext(markCtx, inboxMarkDoneSQL, messageID); dbErr != nil {
-			c.log.Errorf("outbox inbox: mark done failed for %s: %v", messageID, dbErr)
+			c.log.Error(fmt.Sprintf("outbox inbox: mark done failed for %s: %v", messageID, dbErr))
 		}
 		markCancel()
 		return false, nil

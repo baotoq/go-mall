@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { type APIRequestContext, expect, type Page } from "@playwright/test";
+import { PROTOBUF_JSON } from "../src/lib/kratos";
 
 export const webURL = "http://localhost:3000";
 export const catalogURL = "http://localhost:8001";
@@ -8,6 +9,7 @@ export const orderURL = "http://localhost:8004";
 
 export async function headphones(request: APIRequestContext) {
   const response = await request.get(`${catalogURL}/v1/products`, {
+    headers: { Accept: PROTOBUF_JSON },
     params: { q: "Wireless Headphones" },
   });
   await expect(response).toBeOK();

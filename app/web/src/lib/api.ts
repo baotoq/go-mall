@@ -1,3 +1,4 @@
+import { PROTOBUF_JSON } from "./kratos";
 import type { CartData, CartItemData, Category, Product } from "./types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8001";
@@ -41,7 +42,10 @@ export async function listProducts(params?: {
     if (params?.pageSize)
       url.searchParams.set("page_size", String(params.pageSize));
 
-    const res = await fetch(url.toString(), { cache: "no-store" });
+    const res = await fetch(url.toString(), {
+      cache: "no-store",
+      headers: { Accept: PROTOBUF_JSON },
+    });
     if (!res.ok) return { products: [], total: 0 };
     const data = await res.json();
     return {
@@ -57,6 +61,7 @@ export async function getProduct(id: string): Promise<Product | null> {
   try {
     const res = await fetch(`${API_URL}/v1/products/${id}`, {
       cache: "no-store",
+      headers: { Accept: PROTOBUF_JSON },
     });
     if (!res.ok) return null;
     return mapProduct(await res.json());
@@ -69,6 +74,7 @@ export async function listCategories(): Promise<Category[]> {
   try {
     const res = await fetch(`${API_URL}/v1/categories?page_size=100`, {
       cache: "no-store",
+      headers: { Accept: PROTOBUF_JSON },
     });
     if (!res.ok) return [];
     const data = await res.json();
@@ -107,6 +113,7 @@ export async function getCart(sessionId: string): Promise<CartData | null> {
   try {
     const res = await fetch(`${CART_API_URL}/v1/carts/${sessionId}`, {
       cache: "no-store",
+      headers: { Accept: PROTOBUF_JSON },
     });
     if (!res.ok) return null;
     return mapCart(await res.json());
@@ -129,7 +136,7 @@ export async function addCartItem(
   try {
     const res = await fetch(`${CART_API_URL}/v1/carts/${sessionId}/items`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { Accept: PROTOBUF_JSON, "Content-Type": PROTOBUF_JSON },
       body: JSON.stringify({
         product_id: item.productId,
         name: item.name,
@@ -156,7 +163,7 @@ export async function updateCartItem(
       `${CART_API_URL}/v1/carts/${sessionId}/items/${productId}`,
       {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: { Accept: PROTOBUF_JSON, "Content-Type": PROTOBUF_JSON },
         body: JSON.stringify({ quantity }),
       },
     );
@@ -174,7 +181,7 @@ export async function removeCartItem(
   try {
     const res = await fetch(
       `${CART_API_URL}/v1/carts/${sessionId}/items/${productId}`,
-      { method: "DELETE" },
+      { method: "DELETE", headers: { Accept: PROTOBUF_JSON } },
     );
     if (!res.ok) return null;
     return mapCart(await res.json());

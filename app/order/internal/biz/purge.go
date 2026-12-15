@@ -2,10 +2,10 @@ package biz
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/dapr/durabletask-go/workflow"
-	"github.com/go-kratos/kratos/v2/log"
 
 	"gomall/app/order/internal/conf"
 )
@@ -32,13 +32,13 @@ type PurgeService struct {
 	wfc      *workflow.Client
 	repo     CompletedWorkflowRepo
 	interval time.Duration
-	log      *log.Helper
+	log      *slog.Logger
 	cancel   context.CancelFunc
 }
 
 // NewPurgeService constructs a PurgeService. The tick interval is read from
 // conf.Saga.PurgeInterval; a missing or zero value falls back to 6h.
-func NewPurgeService(wfc *workflow.Client, repo CompletedWorkflowRepo, sagaCfg *conf.Saga, logger log.Logger) *PurgeService {
+func NewPurgeService(wfc *workflow.Client, repo CompletedWorkflowRepo, sagaCfg *conf.Saga, logger *slog.Logger) *PurgeService {
 	interval := 6 * time.Hour
 	if sagaCfg != nil && sagaCfg.PurgeInterval != nil {
 		if d := sagaCfg.PurgeInterval.AsDuration(); d > 0 {
@@ -49,7 +49,7 @@ func NewPurgeService(wfc *workflow.Client, repo CompletedWorkflowRepo, sagaCfg *
 		wfc:      wfc,
 		repo:     repo,
 		interval: interval,
-		log:      log.NewHelper(logger),
+		log:      logger,
 	}
 }
 
@@ -59,7 +59,7 @@ func (p *PurgeService) Start(ctx context.Context) error {
 	p.cancel = cancel
 	ticker := time.NewTicker(p.interval)
 	defer ticker.Stop()
-	p.log.Infow("msg", "purge service started", "interval", p.interval)
+	p.log.Info("purge service started", "interval", p.interval)
 	for {
 		select {
 		case <-runCtx.Done():
@@ -67,7 +67,7 @@ func (p *PurgeService) Start(ctx context.Context) error {
 		case <-ticker.C:
 			ids, err := p.repo.ListPendingPurge(runCtx, time.Hour)
 			if err != nil {
-				p.log.Errorw("msg", "purge: list pending failed", "err", err)
+				p.log.Error("purge: list pending failed", "err", err)
 				continue
 			}
 			for _, id := range ids {
@@ -75,11 +75,11 @@ func (p *PurgeService) Start(ctx context.Context) error {
 				// Dapr state store. The method name in durabletask-go v0.11.3
 				// is PurgeWorkflowState (not PurgeWorkflow).
 				if err := p.wfc.PurgeWorkflowState(runCtx, id); err != nil {
-					p.log.Warnw("msg", "purge: failed", "id", id, "err", err)
+					p.log.Warn("purge: failed", "id", id, "err", err)
 					continue
 				}
 				if err := p.repo.MarkPurged(runCtx, id); err != nil {
-					p.log.Warnw("msg", "purge: mark purged failed", "id", id, "err", err)
+					p.log.Warn("purge: mark purged failed", "id", id, "err", err)
 				}
 			}
 		}
@@ -88,7 +88,7 @@ func (p *PurgeService) Start(ctx context.Context) error {
 
 // Stop cancels the purge ticker context.
 func (p *PurgeService) Stop(ctx context.Context) error {
-	p.log.Infow("msg", "purge service stopping")
+	p.log.Info("purge service stopping")
 	if p.cancel != nil {
 		p.cancel()
 	}

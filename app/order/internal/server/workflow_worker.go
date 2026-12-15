@@ -2,10 +2,10 @@ package server
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/dapr/durabletask-go/workflow"
-	"github.com/go-kratos/kratos/v2/log"
 
 	"gomall/app/order/internal/conf"
 )
@@ -17,13 +17,13 @@ type WorkflowWorker struct {
 	reg          *workflow.Registry
 	cancel       context.CancelFunc
 	drainTimeout time.Duration
-	log          *log.Helper
+	log          *slog.Logger
 }
 
 // NewWorkflowWorker constructs a WorkflowWorker.
 // sagaCfg may be nil (Dapr workflow disabled); in that case the worker becomes
 // a no-op transport.Server.
-func NewWorkflowWorker(wfc *workflow.Client, reg *workflow.Registry, sagaCfg *conf.Saga, logger log.Logger) *WorkflowWorker {
+func NewWorkflowWorker(wfc *workflow.Client, reg *workflow.Registry, sagaCfg *conf.Saga, logger *slog.Logger) *WorkflowWorker {
 	drain := 30 * time.Second
 	if sagaCfg != nil && sagaCfg.DrainTimeout != nil {
 		drain = sagaCfg.DrainTimeout.AsDuration()
@@ -32,7 +32,7 @@ func NewWorkflowWorker(wfc *workflow.Client, reg *workflow.Registry, sagaCfg *co
 		wfc:          wfc,
 		reg:          reg,
 		drainTimeout: drain,
-		log:          log.NewHelper(logger),
+		log:          logger,
 	}
 }
 
@@ -40,7 +40,7 @@ func NewWorkflowWorker(wfc *workflow.Client, reg *workflow.Registry, sagaCfg *co
 func (w *WorkflowWorker) Start(ctx context.Context) error {
 	workerCtx, cancel := context.WithCancel(context.Background())
 	w.cancel = cancel
-	w.log.Infow("msg", "starting Dapr workflow worker")
+	w.log.Info("starting Dapr workflow worker")
 	if err := w.wfc.StartWorker(workerCtx, w.reg); err != nil {
 		cancel()
 		return err
@@ -54,7 +54,7 @@ func (w *WorkflowWorker) Start(ctx context.Context) error {
 // interrupted mid-transaction; idempotency guards (outbox UNIQUE(message_id),
 // MarkPaid no-op on same payment_id) cover the residual window.
 func (w *WorkflowWorker) Stop(ctx context.Context) error {
-	w.log.Infow("msg", "stopping Dapr workflow worker (best-effort)")
+	w.log.Info("stopping Dapr workflow worker (best-effort)")
 	select {
 	case <-ctx.Done():
 	case <-time.After(w.drainTimeout):

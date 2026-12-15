@@ -8,14 +8,14 @@ package main
 
 import (
 	"github.com/dapr/go-sdk/client"
-	"github.com/go-kratos/kratos/v2"
-	"github.com/go-kratos/kratos/v2/log"
+	"github.com/go-kratos/kratos/v3"
 	"gomall/app/order/internal/biz"
 	"gomall/app/order/internal/conf"
 	"gomall/app/order/internal/data"
 	"gomall/app/order/internal/server"
 	"gomall/app/order/internal/service"
 	"gomall/pkg/outbox"
+	"log/slog"
 )
 
 import (
@@ -24,7 +24,7 @@ import (
 
 // Injectors from wire.go:
 
-func wireApp(confServer *conf.Server, confData *conf.Data, saga *conf.Saga, logger log.Logger, clientClient client.Client) (*kratos.App, func(), error) {
+func wireApp(confServer *conf.Server, confData *conf.Data, saga *conf.Saga, logger *slog.Logger, clientClient client.Client) (*kratos.App, func(), error) {
 	db, cleanup, err := data.ProvideSQLDB(confData)
 	if err != nil {
 		return nil, nil, err
@@ -44,7 +44,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, saga *conf.Saga, logg
 	orderRepo := data.NewOrderRepo(dataData, logger)
 	outboxPublisher := data.NewOutboxPublisher(outboxClient)
 	orderUsecase := biz.NewOrderUsecase(orderRepo, outboxPublisher)
-	workflowClient, cleanup4, err := biz.NewWorkflowClient(logger)
+	workflowClient, cleanup4, err := data.NewWorkflowClient(logger)
 	if err != nil {
 		cleanup3()
 		cleanup2()

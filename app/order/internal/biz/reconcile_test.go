@@ -44,7 +44,7 @@ func (r *stubReconciliationRepo) awaitOnce(t *testing.T) {
 
 func TestNewReconciliationService_nilConfig_disabled(t *testing.T) {
 	// Arrange + Act — nil sagaCfg → disabled; Start must return immediately
-	svc := biz.NewReconciliationService(newStubReconciliationRepo(), nil, noopLogger{})
+	svc := biz.NewReconciliationService(newStubReconciliationRepo(), nil, noopLogger())
 
 	// Assert — Start returns nil without blocking (no ticker started)
 	ctx := context.Background()
@@ -62,7 +62,7 @@ func TestNewReconciliationService_nilConfig_disabled(t *testing.T) {
 func TestNewReconciliationService_zeroInterval_disabled(t *testing.T) {
 	// Arrange: zero duration → disabled; Start must return immediately
 	sagaCfg := &conf.Saga{ReconcileInterval: durationpb.New(0)}
-	svc := biz.NewReconciliationService(newStubReconciliationRepo(), sagaCfg, noopLogger{})
+	svc := biz.NewReconciliationService(newStubReconciliationRepo(), sagaCfg, noopLogger())
 
 	// Act + Assert
 	ctx := context.Background()
@@ -83,7 +83,7 @@ func TestNewReconciliationService_customInterval(t *testing.T) {
 	repo := newStubReconciliationRepo()
 
 	// Act — short interval; verify at least one tick fires
-	svc := biz.NewReconciliationService(repo, sagaCfg, noopLogger{})
+	svc := biz.NewReconciliationService(repo, sagaCfg, noopLogger())
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)
 	go func() { errCh <- svc.Start(ctx) }()
@@ -96,7 +96,7 @@ func TestNewReconciliationService_customInterval(t *testing.T) {
 
 func TestReconciliationService_Stop_beforeStart_noPanic(t *testing.T) {
 	// Arrange — Stop without Start must not panic
-	svc := biz.NewReconciliationService(newStubReconciliationRepo(), nil, noopLogger{})
+	svc := biz.NewReconciliationService(newStubReconciliationRepo(), nil, noopLogger())
 
 	// Act + Assert
 	assert.NotPanics(t, func() {
@@ -107,7 +107,7 @@ func TestReconciliationService_Stop_beforeStart_noPanic(t *testing.T) {
 func TestReconciliationService_Start_contextCancelled_returnsNil(t *testing.T) {
 	// Arrange
 	sagaCfg := &conf.Saga{ReconcileInterval: durationpb.New(1 * time.Hour)}
-	svc := biz.NewReconciliationService(newStubReconciliationRepo(), sagaCfg, noopLogger{})
+	svc := biz.NewReconciliationService(newStubReconciliationRepo(), sagaCfg, noopLogger())
 	ctx, cancel := context.WithCancel(context.Background())
 
 	// Act — cancel before first tick
@@ -132,7 +132,7 @@ func TestReconciliationService_Start_driftRows_incrementsMetric(t *testing.T) {
 		{OrderID: "o1", PaymentID: "p1", Reason: "payment missing"},
 		{OrderID: "o2", PaymentID: "p2", Reason: "order missing"},
 	}
-	svc := biz.NewReconciliationService(repo, sagaCfg, noopLogger{})
+	svc := biz.NewReconciliationService(repo, sagaCfg, noopLogger())
 
 	before := biz.SagaMetrics.Snapshot()
 
@@ -158,7 +158,7 @@ func TestReconciliationService_Start_findDriftError_continuesLoop(t *testing.T) 
 	sagaCfg := &conf.Saga{ReconcileInterval: durationpb.New(1 * time.Millisecond)}
 	repo := newStubReconciliationRepo()
 	repo.err = errors.New("db unavailable")
-	svc := biz.NewReconciliationService(repo, sagaCfg, noopLogger{})
+	svc := biz.NewReconciliationService(repo, sagaCfg, noopLogger())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	errCh := make(chan error, 1)

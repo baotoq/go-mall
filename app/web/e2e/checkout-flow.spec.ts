@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { PROTOBUF_JSON } from "../src/lib/kratos";
 
 import { headphones, orderURL, signIn } from "./fixtures";
 
@@ -27,7 +28,9 @@ test.describe("Checkout flow (signed-in)", () => {
     ).toBeVisible();
     const orderId = new URL(page.url()).searchParams.get("id");
     expect(orderId).toBeTruthy();
-    const response = await request.get(`${orderURL}/v1/orders/${orderId}`);
+    const response = await request.get(`${orderURL}/v1/orders/${orderId}`, {
+      headers: { Accept: PROTOBUF_JSON },
+    });
     await expect(response).toBeOK();
     expect(await response.json()).toMatchObject({
       id: orderId,

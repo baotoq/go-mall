@@ -8,11 +8,11 @@ import (
 	"gomall/app/payment/internal/biz"
 	"gomall/app/payment/internal/conf"
 
-	"github.com/go-kratos/kratos/v2/errors"
-	kratosJWT "github.com/go-kratos/kratos/v2/middleware/auth/jwt"
-	kratstransport "github.com/go-kratos/kratos/v2/transport"
-	"github.com/google/uuid"
+	kratosJWT "github.com/go-kratos/kratos/contrib/middleware/jwt/v3"
+	"github.com/go-kratos/kratos/v3/errors"
+	kratstransport "github.com/go-kratos/kratos/v3/transport"
 	jwtv5 "github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 )
 
 type PaymentService struct {

@@ -1,24 +1,18 @@
 package biz
 
 import (
-	"net"
-	"os"
 	"time"
 
 	"gomall/app/order/internal/conf"
 
 	"github.com/dapr/durabletask-go/workflow"
-	"github.com/go-kratos/kratos/v2/log"
 	"github.com/google/wire"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 )
 
 var ProviderSet = wire.NewSet(
 	NewOrderUsecase,
 	NewCheckoutUsecase,
 	ProvideSagaConfig,
-	NewWorkflowClient,
 	NewWorkflowRegistry,
 	NewPurgeService,
 	NewReconciliationService,
@@ -68,32 +62,6 @@ func ProvideSagaConfig(c *conf.Saga) SagaConfig {
 	cfg.MarkPaidInitialDelay = 1 * time.Second
 	cfg.MarkPaidBackoffMax = 30 * time.Second
 	return cfg
-}
-
-// NewWorkflowClient creates a *workflow.Client connected to the Dapr sidecar
-// gRPC port (DAPR_GRPC_PORT env var, default 50001).
-// The workflow.Client is used by CheckoutUsecase to schedule and query sagas.
-// TODO: Move NewWorkflowClient to the data layer; biz should not hold
-// infrastructure dial logic.
-func NewWorkflowClient(logger log.Logger) (*workflow.Client, func(), error) {
-	port := os.Getenv("DAPR_GRPC_PORT")
-	if port == "" {
-		port = "50001"
-	}
-	addr := net.JoinHostPort("127.0.0.1", port)
-	// TODO: Add a startup health-check ping so a misconfigured sidecar address
-	// fails fast at service start rather than on the first Schedule call.
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		return nil, nil, err
-	}
-	wfc := workflow.NewClient(conn)
-	cleanup := func() {
-		if cerr := conn.Close(); cerr != nil {
-			log.NewHelper(logger).Errorf("workflow grpc conn close: %v", cerr)
-		}
-	}
-	return wfc, cleanup, nil
 }
 
 // NewWorkflowRegistry builds a *workflow.Registry with all four saga activities

@@ -6,7 +6,7 @@ import (
 	v1 "gomall/api/catalog/v1"
 	"gomall/app/catalog/internal/biz"
 
-	"github.com/go-kratos/kratos/v2/errors"
+	"github.com/go-kratos/kratos/v3/errors"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/emptypb"
 )

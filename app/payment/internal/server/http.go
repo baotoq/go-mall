@@ -6,17 +6,17 @@ import (
 	"gomall/app/payment/internal/service"
 	pkgdapr "gomall/pkg/dapr"
 	pkgserver "gomall/pkg/server"
+	"log/slog"
 
 	"github.com/MicahParks/keyfunc/v3"
-	"github.com/go-kratos/kratos/v2/log"
-	"github.com/go-kratos/kratos/v2/middleware"
-	kratosJWT "github.com/go-kratos/kratos/v2/middleware/auth/jwt"
-	"github.com/go-kratos/kratos/v2/middleware/recovery"
-	"github.com/go-kratos/kratos/v2/transport/http"
+	kratosJWT "github.com/go-kratos/kratos/contrib/middleware/jwt/v3"
+	"github.com/go-kratos/kratos/v3/middleware"
+	"github.com/go-kratos/kratos/v3/middleware/recovery"
+	"github.com/go-kratos/kratos/v3/transport/http"
 	jwtv5 "github.com/golang-jwt/jwt/v5"
 )
 
-func NewHTTPServer(c *conf.Server, auth *conf.Auth, payment *service.PaymentService, sub *PaymentSubscriber, logger log.Logger) *http.Server {
+func NewHTTPServer(c *conf.Server, auth *conf.Auth, payment *service.PaymentService, sub *PaymentSubscriber, logger *slog.Logger) *http.Server {
 	mw := []middleware.Middleware{recovery.Recovery()}
 	if auth.JwksURL != "" {
 		jwks, err := keyfunc.NewDefault([]string{auth.JwksURL})

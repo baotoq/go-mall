@@ -2,21 +2,20 @@ package data
 
 import (
 	"context"
+	"log/slog"
 
 	"gomall/app/order/internal/biz"
 	"gomall/app/order/internal/data/ent"
-
-	"github.com/go-kratos/kratos/v2/log"
 )
 
 type workflowDLQRepo struct {
 	data *Data
-	log  *log.Helper
+	log  *slog.Logger
 }
 
 // NewWorkflowDeadLetterEventRepo creates a WorkflowDeadLetterEventRepo data impl.
-func NewWorkflowDeadLetterEventRepo(data *Data, logger log.Logger) biz.WorkflowDeadLetterEventRepo {
-	return &workflowDLQRepo{data: data, log: log.NewHelper(logger)}
+func NewWorkflowDeadLetterEventRepo(data *Data, logger *slog.Logger) biz.WorkflowDeadLetterEventRepo {
+	return &workflowDLQRepo{data: data, log: logger}
 }
 
 // Insert is idempotent: a UNIQUE(workflow_instance_id, topic) violation is

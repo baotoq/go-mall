@@ -14,14 +14,14 @@ A microservice e-commerce monorepo built with [go-kratos](https://github.com/go-
 
 ## Tech Stack
 
-- **Go services:** go-kratos, ent ORM, PostgreSQL, Google Wire, Dapr sidecar
+- **Go services:** Kratos v3, Ent, PostgreSQL, Google Wire, Dapr sidecar
 - **Frontend:** Next.js (App Router), TypeScript, Tailwind CSS, shadcn/ui
 - **Infrastructure:** Kubernetes (Helm), Dapr, Keycloak (JWT), Redis
 - **Local dev:** Aspire Go AppHost + Docker Desktop or OrbStack
 
 ## Prerequisites
 
-- Go 1.26+
+- Go 1.27.5 or newer
 - Node.js 24.15 or a newer Node 24 release, and npm
 - Docker Desktop or OrbStack
 - [Aspire CLI 17.0.1 or later](https://aspire.dev/get-started/install-cli/)
@@ -112,6 +112,10 @@ cd app/catalog && go test -v -run TestFunctionName ./internal/...
 ```
 
 ## Architecture
+
+Each Go service follows the [Kratos v3 layout](https://go-kratos.dev/docs/intro/layout/) under `app/<service>`. The monorepo keeps protobuf contracts shared under `api/<service>/v1`.
+
+For protobuf HTTP endpoints, send `Accept: application/protojson` and use `Content-Type: application/protojson` for requests with a body. The web app sends both headers where needed. Deploy the updated web app and Go services together.
 
 ```
 api/<service>/v1/        ← protobuf contracts (source of truth)

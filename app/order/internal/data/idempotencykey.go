@@ -3,21 +3,20 @@ package data
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 
 	"gomall/app/order/internal/biz"
 	entidempotency "gomall/app/order/internal/data/ent/idempotencykey"
-
-	"github.com/go-kratos/kratos/v2/log"
 )
 
 type idempotencyKeyRepo struct {
 	data *Data
-	log  *log.Helper
+	log  *slog.Logger
 }
 
 // NewIdempotencyKeyRepo creates a new IdempotencyKeyRepo data implementation.
-func NewIdempotencyKeyRepo(data *Data, logger log.Logger) biz.IdempotencyKeyRepo {
-	return &idempotencyKeyRepo{data: data, log: log.NewHelper(logger)}
+func NewIdempotencyKeyRepo(data *Data, logger *slog.Logger) biz.IdempotencyKeyRepo {
+	return &idempotencyKeyRepo{data: data, log: logger}
 }
 
 func (r *idempotencyKeyRepo) Get(ctx context.Context, key string) (biz.StoredCheckout, bool, error) {

@@ -4,14 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 
 	"gomall/app/order/internal/biz"
 	pkgdapr "gomall/pkg/dapr"
 	"gomall/pkg/outbox"
 
 	"github.com/dapr/durabletask-go/workflow"
-	"github.com/go-kratos/kratos/v2/log"
-	kratoshttp "github.com/go-kratos/kratos/v2/transport/http"
+	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -39,17 +39,17 @@ type OrderSubscriber struct {
 	wfc   raiseEventer
 	dlq   biz.WorkflowDeadLetterEventRepo
 	inbox *outbox.Client
-	log   *log.Helper
+	log   *slog.Logger
 }
 
 // NewOrderSubscriber constructs an OrderSubscriber. Call Register to mount
 // routes onto the Kratos HTTP server; Wire wires this via NewHTTPServer.
-func NewOrderSubscriber(wfc *workflow.Client, dlq biz.WorkflowDeadLetterEventRepo, inbox *outbox.Client, logger log.Logger) *OrderSubscriber {
+func NewOrderSubscriber(wfc *workflow.Client, dlq biz.WorkflowDeadLetterEventRepo, inbox *outbox.Client, logger *slog.Logger) *OrderSubscriber {
 	return &OrderSubscriber{
 		wfc:   wfc,
 		dlq:   dlq,
 		inbox: inbox,
-		log:   log.NewHelper(logger),
+		log:   logger,
 	}
 }
 
@@ -75,7 +75,7 @@ func (s *OrderSubscriber) Register(srv *kratoshttp.Server) {
 
 func (s *OrderSubscriber) handlePaymentCompleted(ctx context.Context, evt paymentResultEvent) error {
 	if evt.WorkflowInstanceID == "" {
-		s.log.Warnf("order subscriber: payment.completed missing workflow_instance_id, skipping")
+		s.log.Warn("order subscriber: payment.completed missing workflow_instance_id, skipping")
 		return nil
 	}
 	result := biz.PaymentResult{
@@ -87,7 +87,7 @@ func (s *OrderSubscriber) handlePaymentCompleted(ctx context.Context, evt paymen
 
 func (s *OrderSubscriber) handlePaymentFailed(ctx context.Context, evt paymentResultEvent) error {
 	if evt.WorkflowInstanceID == "" {
-		s.log.Warnf("order subscriber: payment.failed missing workflow_instance_id, skipping")
+		s.log.Warn("order subscriber: payment.failed missing workflow_instance_id, skipping")
 		return nil
 	}
 	result := biz.PaymentResult{
@@ -113,17 +113,16 @@ func (s *OrderSubscriber) raisePaymentResult(ctx context.Context, daprTopic stri
 
 	st, ok := status.FromError(err)
 	if ok && (st.Code() == codes.NotFound || st.Code() == codes.FailedPrecondition) {
-		s.log.Warnf("order subscriber: workflow %s not found for topic %s attempt %d, storing DLQ: %v",
-			evt.WorkflowInstanceID, daprTopic, evt.Attempt, err)
+		s.log.Warn(fmt.Sprintf("order subscriber: workflow %s not found for topic %s attempt %d, storing DLQ: %v", evt.WorkflowInstanceID, daprTopic, evt.Attempt, err))
 		biz.SagaMetrics.RecordOrphanPayment()
 
 		payload, mErr := json.Marshal(evt)
 		if mErr != nil {
-			s.log.Errorf("order subscriber: marshal DLQ payload workflow=%s: %v", evt.WorkflowInstanceID, mErr)
+			s.log.Error(fmt.Sprintf("order subscriber: marshal DLQ payload workflow=%s: %v", evt.WorkflowInstanceID, mErr))
 			payload = []byte("{}")
 		}
 		if dlqErr := s.dlq.Insert(ctx, daprTopic, payload, evt.WorkflowInstanceID, st.Message()); dlqErr != nil {
-			s.log.Errorf("order subscriber: DLQ insert failed workflow=%s: %v", evt.WorkflowInstanceID, dlqErr)
+			s.log.Error(fmt.Sprintf("order subscriber: DLQ insert failed workflow=%s: %v", evt.WorkflowInstanceID, dlqErr))
 		}
 		return nil // ACK
 	}

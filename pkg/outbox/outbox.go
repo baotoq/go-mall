@@ -4,11 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 
 	dapr "github.com/dapr/go-sdk/client"
-	"github.com/go-kratos/kratos/v2/log"
 	"github.com/google/uuid"
 )
 
@@ -45,7 +45,7 @@ type Client struct {
 	db        *sql.DB
 	pub       publisher
 	cfg       Config
-	log       *log.Helper
+	log       *slog.Logger
 	stopCh    chan struct{}
 	doneCh    chan struct{}
 	started   atomic.Bool
@@ -54,7 +54,7 @@ type Client struct {
 }
 
 // New creates a new Client. Call Migrate before Start.
-func New(db *sql.DB, daprClient dapr.Client, cfg Config, logger log.Logger) (*Client, error) {
+func New(db *sql.DB, daprClient dapr.Client, cfg Config, logger *slog.Logger) (*Client, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
@@ -62,7 +62,7 @@ func New(db *sql.DB, daprClient dapr.Client, cfg Config, logger log.Logger) (*Cl
 		db:     db,
 		pub:    daprClient,
 		cfg:    cfg,
-		log:    log.NewHelper(logger),
+		log:    logger,
 		stopCh: make(chan struct{}),
 		doneCh: make(chan struct{}),
 	}, nil

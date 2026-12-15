@@ -7,7 +7,7 @@ import (
 	"gomall/app/order/internal/biz"
 	"gomall/app/order/internal/conf"
 
-	"github.com/go-kratos/kratos/v2/errors"
+	"github.com/go-kratos/kratos/v3/errors"
 	"github.com/google/uuid"
 )
 
@@ -126,15 +126,15 @@ func bizToOrder(o *biz.Order) *v1.Order {
 		})
 	}
 	return &v1.Order{
-		Id:        o.ID.String(),
-		UserId:    o.UserID,
-		SessionId: o.SessionID,
-		Items:     items,
+		Id:         o.ID.String(),
+		UserId:     o.UserID,
+		SessionId:  o.SessionID,
+		Items:      items,
 		TotalCents: o.TotalCents,
-		Currency:  o.Currency,
-		Status:    v1.OrderStatus(statusVal),
-		PaymentId: o.PaymentID,
-		CreatedAt: o.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
-		UpdatedAt: o.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
+		Currency:   o.Currency,
+		Status:     v1.OrderStatus(statusVal),
+		PaymentId:  o.PaymentID,
+		CreatedAt:  o.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+		UpdatedAt:  o.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
 	}
 }

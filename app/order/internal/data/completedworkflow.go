@@ -2,23 +2,22 @@ package data
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"gomall/app/order/internal/biz"
 	"gomall/app/order/internal/data/ent"
 	"gomall/app/order/internal/data/ent/completedworkflow"
-
-	"github.com/go-kratos/kratos/v2/log"
 )
 
 type completedWorkflowRepo struct {
 	data *Data
-	log  *log.Helper
+	log  *slog.Logger
 }
 
 // NewCompletedWorkflowRepo creates a CompletedWorkflowRepo data implementation.
-func NewCompletedWorkflowRepo(data *Data, logger log.Logger) biz.CompletedWorkflowRepo {
-	return &completedWorkflowRepo{data: data, log: log.NewHelper(logger)}
+func NewCompletedWorkflowRepo(data *Data, logger *slog.Logger) biz.CompletedWorkflowRepo {
+	return &completedWorkflowRepo{data: data, log: logger}
 }
 
 // ListPendingPurge returns instance IDs whose terminated_at is older than

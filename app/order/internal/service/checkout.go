@@ -8,7 +8,7 @@ import (
 	v1 "gomall/api/order/v1"
 	"gomall/app/order/internal/biz"
 
-	kerrors "github.com/go-kratos/kratos/v2/errors"
+	kerrors "github.com/go-kratos/kratos/v3/errors"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"

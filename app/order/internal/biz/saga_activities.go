@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/dapr/durabletask-go/workflow"
-	"github.com/go-kratos/kratos/v2/log"
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/propagation"
 )
@@ -75,7 +75,7 @@ func NewCancelOrderActivity(uc *OrderUsecase, completedRepo CompletedWorkflowRep
 			// Already in a terminal non-cancellable state — treat as success.
 			if in.WorkflowID != "" {
 				if ierr := completedRepo.Insert(ctx, in.WorkflowID, "FAILED"); ierr != nil {
-					log.NewHelper(log.DefaultLogger).Warnw("msg", "completedRepo.Insert", "workflow_id", in.WorkflowID, "err", ierr)
+					slog.Default().Warn("completedRepo.Insert", "workflow_id", in.WorkflowID, "err", ierr)
 				}
 			}
 			return nil, nil
@@ -85,7 +85,7 @@ func NewCancelOrderActivity(uc *OrderUsecase, completedRepo CompletedWorkflowRep
 		}
 		if in.WorkflowID != "" {
 			if ierr := completedRepo.Insert(ctx, in.WorkflowID, "FAILED"); ierr != nil {
-				log.NewHelper(log.DefaultLogger).Warnw("msg", "completedRepo.Insert", "workflow_id", in.WorkflowID, "err", ierr)
+				slog.Default().Warn("completedRepo.Insert", "workflow_id", in.WorkflowID, "err", ierr)
 			}
 		}
 		return nil, nil
@@ -113,7 +113,7 @@ func NewMarkPaidActivity(uc *OrderUsecase, completedRepo CompletedWorkflowRepo) 
 		}
 		if in.WorkflowID != "" {
 			if ierr := completedRepo.Insert(ctx, in.WorkflowID, "COMPLETED"); ierr != nil {
-				log.NewHelper(log.DefaultLogger).Warnw("msg", "completedRepo.Insert", "workflow_id", in.WorkflowID, "err", ierr)
+				slog.Default().Warn("completedRepo.Insert", "workflow_id", in.WorkflowID, "err", ierr)
 			}
 		}
 		out, err := json.Marshal(order)

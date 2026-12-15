@@ -7,10 +7,10 @@ package server
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 
 	"github.com/dapr/durabletask-go/workflow"
-	"github.com/go-kratos/kratos/v2/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
@@ -58,7 +58,7 @@ func newTestSubscriber(dlq biz.WorkflowDeadLetterEventRepo) *OrderSubscriber {
 	return &OrderSubscriber{
 		wfc: nil,
 		dlq: dlq,
-		log: log.NewHelper(log.DefaultLogger),
+		log: slog.Default(),
 	}
 }
 
@@ -66,7 +66,7 @@ func newTestSubscriberWithWFC(wfc raiseEventer, dlq biz.WorkflowDeadLetterEventR
 	return &OrderSubscriber{
 		wfc: wfc,
 		dlq: dlq,
-		log: log.NewHelper(log.DefaultLogger),
+		log: slog.Default(),
 	}
 }
 

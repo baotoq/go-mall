@@ -8,14 +8,14 @@ package main
 
 import (
 	"github.com/dapr/go-sdk/client"
-	"github.com/go-kratos/kratos/v2"
-	"github.com/go-kratos/kratos/v2/log"
+	"github.com/go-kratos/kratos/v3"
 	"gomall/app/payment/internal/biz"
 	"gomall/app/payment/internal/conf"
 	"gomall/app/payment/internal/data"
 	"gomall/app/payment/internal/server"
 	"gomall/app/payment/internal/service"
 	"gomall/pkg/outbox"
+	"log/slog"
 )
 
 import (
@@ -24,7 +24,7 @@ import (
 
 // Injectors from wire.go:
 
-func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logger log.Logger, clientClient client.Client) (*kratos.App, func(), error) {
+func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logger *slog.Logger, clientClient client.Client) (*kratos.App, func(), error) {
 	db, cleanup, err := data.ProvideSQLDB(confData)
 	if err != nil {
 		return nil, nil, err

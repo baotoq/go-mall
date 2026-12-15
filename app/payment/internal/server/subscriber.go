@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"gomall/app/payment/internal/biz"
 	pkgdapr "gomall/pkg/dapr"
 	"gomall/pkg/outbox"
 
-	"github.com/go-kratos/kratos/v2/log"
-	kratoshttp "github.com/go-kratos/kratos/v2/transport/http"
+	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
 )
 
 // paymentRequestedEvent is the payload published on the payment.requested topic.
@@ -28,16 +28,16 @@ type paymentRequestedEvent struct {
 type PaymentSubscriber struct {
 	uc    *biz.PaymentUsecase
 	inbox *outbox.Client
-	log   *log.Helper
+	log   *slog.Logger
 }
 
 // NewPaymentSubscriber constructs a PaymentSubscriber. Call Register to mount
 // routes onto the Kratos HTTP server; Wire wires this via NewHTTPServer.
-func NewPaymentSubscriber(uc *biz.PaymentUsecase, inbox *outbox.Client, logger log.Logger) *PaymentSubscriber {
+func NewPaymentSubscriber(uc *biz.PaymentUsecase, inbox *outbox.Client, logger *slog.Logger) *PaymentSubscriber {
 	return &PaymentSubscriber{
 		uc:    uc,
 		inbox: inbox,
-		log:   log.NewHelper(logger),
+		log:   logger,
 	}
 }
 
@@ -59,14 +59,13 @@ func (s *PaymentSubscriber) Register(srv *kratoshttp.Server) {
 
 func (s *PaymentSubscriber) handlePaymentRequested(ctx context.Context, evt paymentRequestedEvent) error {
 	if evt.WorkflowInstanceID == "" {
-		s.log.Warnf("payment subscriber: missing workflow_instance_id, skipping")
+		s.log.Warn("payment subscriber: missing workflow_instance_id, skipping")
 		return nil
 	}
 
 	_, err := s.uc.GetByWorkflowAndAttempt(ctx, evt.WorkflowInstanceID, evt.Attempt)
 	if err == nil {
-		s.log.Infof("payment subscriber: duplicate delivery workflow=%s attempt=%d, ACK",
-			evt.WorkflowInstanceID, evt.Attempt)
+		s.log.Info(fmt.Sprintf("payment subscriber: duplicate delivery workflow=%s attempt=%d, ACK", evt.WorkflowInstanceID, evt.Attempt))
 		return nil
 	}
 	if !errors.Is(err, biz.ErrPaymentNotFound) {

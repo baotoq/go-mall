@@ -2,21 +2,21 @@ package server
 
 import (
 	"context"
+	"log/slog"
 
 	v1 "gomall/api/catalog/v1"
 	"gomall/app/catalog/internal/conf"
 	"gomall/app/catalog/internal/service"
 
 	"github.com/MicahParks/keyfunc/v3"
-	"github.com/go-kratos/kratos/v2/log"
-	"github.com/go-kratos/kratos/v2/middleware/auth/jwt"
-	"github.com/go-kratos/kratos/v2/middleware/recovery"
-	"github.com/go-kratos/kratos/v2/middleware/selector"
-	"github.com/go-kratos/kratos/v2/transport/grpc"
+	"github.com/go-kratos/kratos/contrib/middleware/jwt/v3"
+	"github.com/go-kratos/kratos/v3/middleware/recovery"
+	"github.com/go-kratos/kratos/v3/middleware/selector"
+	"github.com/go-kratos/kratos/v3/transport/grpc"
 	jwtv5 "github.com/golang-jwt/jwt/v5"
 )
 
-func NewGRPCServer(c *conf.Server, catalog *service.CatalogService, logger log.Logger) *grpc.Server {
+func NewGRPCServer(c *conf.Server, catalog *service.CatalogService, logger *slog.Logger) *grpc.Server {
 	jwks, err := keyfunc.NewDefault([]string{c.GetAuth().GetJwksUrl()})
 	if err != nil {
 		panic(err)

@@ -2,9 +2,9 @@ package data_test
 
 import (
 	"context"
+	"log/slog"
 	"testing"
 
-	klog "github.com/go-kratos/kratos/v2/log"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -13,9 +13,9 @@ import (
 	"gomall/app/catalog/internal/data"
 )
 
-func newTestLogger() klog.Logger { return klog.DefaultLogger }
+func newTestLogger() *slog.Logger { return slog.Default() }
 
-var _ klog.Logger = klog.DefaultLogger
+var _ *slog.Logger = slog.Default()
 
 func TestCategoryRepo_CreateGet(t *testing.T) {
 	truncate(t)

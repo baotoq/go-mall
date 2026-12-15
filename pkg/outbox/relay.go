@@ -26,7 +26,7 @@ func (c *Client) runRelay(ctx context.Context) {
 		select {
 		case <-ticker.C:
 			if err := c.processBatch(ctx); err != nil {
-				c.log.Errorf("outbox relay batch error: %v", err)
+				c.log.Error(fmt.Sprintf("outbox relay batch error: %v", err))
 			}
 		case <-c.stopCh:
 			return
@@ -103,10 +103,10 @@ func (c *Client) runSweeper(ctx context.Context) {
 		case <-ticker.C:
 			retentionSecs := c.cfg.RetentionPeriod.Seconds()
 			if _, err := c.db.ExecContext(ctx, sweepOutboxSQL, retentionSecs); err != nil {
-				c.log.Errorf("outbox sweep error: %v", err)
+				c.log.Error(fmt.Sprintf("outbox sweep error: %v", err))
 			}
 			if _, err := c.db.ExecContext(ctx, sweepInboxSQL, retentionSecs); err != nil {
-				c.log.Errorf("inbox sweep error: %v", err)
+				c.log.Error(fmt.Sprintf("inbox sweep error: %v", err))
 			}
 		case <-c.stopCh:
 			return

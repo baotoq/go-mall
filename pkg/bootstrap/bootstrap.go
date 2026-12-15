@@ -12,18 +12,28 @@ package bootstrap
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"sync"
 
 	dapr "github.com/dapr/go-sdk/client"
-	"github.com/go-kratos/kratos/v2"
-	"github.com/go-kratos/kratos/v2/config"
-	"github.com/go-kratos/kratos/v2/config/file"
-	"github.com/go-kratos/kratos/v2/log"
-	"github.com/go-kratos/kratos/v2/middleware/tracing"
+	"github.com/go-kratos/kratos/contrib/otel/v3/tracing"
+	"github.com/go-kratos/kratos/v3"
+	"github.com/go-kratos/kratos/v3/config"
+	"github.com/go-kratos/kratos/v3/config/env"
+	"github.com/go-kratos/kratos/v3/config/file"
+	klog "github.com/go-kratos/kratos/v3/log"
 
 	"gomall/pkg/secrets"
 )
+
+// NewLogger returns the structured service logger with request trace attributes.
+func NewLogger(id, name, version string) *slog.Logger {
+	return klog.NewLogger(
+		slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{AddSource: true}),
+		klog.WithExtractor(tracing.TraceAttrs),
+	).With("service.id", id, "service.name", name, "service.version", version)
+}
 
 // Options configures Init.
 type Options struct {
@@ -40,7 +50,7 @@ type Options struct {
 // struct) before invoking cleanup.
 type Env struct {
 	ID      string            // os.Hostname() or "unknown"
-	Logger  log.Logger        // kratos logger with standard fields
+	Logger  *slog.Logger      // kratos logger with standard fields
 	Config  config.Config     // already loaded; caller does c.Scan(&bc)
 	Dapr    dapr.Client       // connected sidecar client
 	Secrets map[string]string // raw secret map; caller does secrets.Parse
@@ -66,19 +76,12 @@ func Init(ctx context.Context, opts Options) (*Env, func(), error) {
 		id = "unknown"
 	}
 
-	logger := log.With(log.NewStdLogger(os.Stdout),
-		"ts", log.DefaultTimestamp,
-		"caller", log.DefaultCaller,
-		"service.id", id,
-		"service.name", opts.Name,
-		"service.version", opts.Version,
-		"trace.id", tracing.TraceID(),
-		"span.id", tracing.SpanID(),
-	)
+	logger := NewLogger(id, opts.Name, opts.Version)
 
 	c := config.New(
 		config.WithSource(
 			file.NewSource(opts.ConfigPath),
+			env.NewSource("KRATOS"),
 		),
 	)
 	if err := c.Load(); err != nil {

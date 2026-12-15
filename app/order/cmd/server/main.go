@@ -2,23 +2,25 @@ package main
 
 import (
 	"flag"
+	"log/slog"
 	"os"
 
 	"gomall/app/order/internal/biz"
 	"gomall/app/order/internal/conf"
 	"gomall/app/order/internal/server"
+	"gomall/pkg/bootstrap"
 	"gomall/pkg/outbox"
 	"gomall/pkg/secrets"
 	pkgserver "gomall/pkg/server"
 
 	dapr "github.com/dapr/go-sdk/client"
-	"github.com/go-kratos/kratos/v2"
-	"github.com/go-kratos/kratos/v2/config"
-	"github.com/go-kratos/kratos/v2/config/file"
-	"github.com/go-kratos/kratos/v2/log"
-	"github.com/go-kratos/kratos/v2/middleware/tracing"
-	"github.com/go-kratos/kratos/v2/transport/grpc"
-	"github.com/go-kratos/kratos/v2/transport/http"
+	"github.com/go-kratos/kratos/v3"
+	"github.com/go-kratos/kratos/v3/config"
+	"github.com/go-kratos/kratos/v3/config/env"
+	"github.com/go-kratos/kratos/v3/config/file"
+	klog "github.com/go-kratos/kratos/v3/log"
+	"github.com/go-kratos/kratos/v3/transport/grpc"
+	"github.com/go-kratos/kratos/v3/transport/http"
 
 	_ "go.uber.org/automaxprocs"
 )
@@ -36,7 +38,7 @@ func init() {
 	flag.StringVar(&flagconf, "conf", "../../configs", "config path, eg: -conf config.yaml")
 }
 
-func newApp(logger log.Logger, gs *grpc.Server, hs *http.Server, ob *outbox.Client, ww *server.WorkflowWorker, ps *biz.PurgeService, rs *biz.ReconciliationService) *kratos.App {
+func newApp(logger *slog.Logger, gs *grpc.Server, hs *http.Server, ob *outbox.Client, ww *server.WorkflowWorker, ps *biz.PurgeService, rs *biz.ReconciliationService) *kratos.App {
 	return kratos.New(
 		kratos.ID(id),
 		kratos.Name(Name),
@@ -51,19 +53,13 @@ func newApp(logger log.Logger, gs *grpc.Server, hs *http.Server, ob *outbox.Clie
 
 func main() {
 	flag.Parse()
-	logger := log.With(log.NewStdLogger(os.Stdout),
-		"ts", log.DefaultTimestamp,
-		"caller", log.DefaultCaller,
-		"service.id", id,
-		"service.name", Name,
-		"service.version", Version,
-		"trace.id", tracing.TraceID(),
-		"span.id", tracing.SpanID(),
-	)
+	logger := bootstrap.NewLogger(id, Name, Version)
+	klog.SetDefault(logger)
 
 	c := config.New(
 		config.WithSource(
 			file.NewSource(flagconf),
+			env.NewSource("KRATOS"),
 		),
 	)
 	defer c.Close()

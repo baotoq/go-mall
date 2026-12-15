@@ -7,7 +7,7 @@ import (
 
 	paymentv1 "gomall/api/payment/v1"
 
-	"github.com/go-kratos/kratos/v2/errors"
+	"github.com/go-kratos/kratos/v3/errors"
 	"github.com/google/uuid"
 )
 
@@ -24,8 +24,8 @@ type OutboxPublisher interface {
 }
 
 var (
-	ErrPaymentNotFound        = errors.NotFound(paymentv1.ErrorReason_PAYMENT_NOT_FOUND.String(), "payment not found")
-	ErrPaymentCannotRefund    = errors.BadRequest(paymentv1.ErrorReason_PAYMENT_CANNOT_REFUND.String(), "payment cannot be refunded")
+	ErrPaymentNotFound          = errors.NotFound(paymentv1.ErrorReason_PAYMENT_NOT_FOUND.String(), "payment not found")
+	ErrPaymentCannotRefund      = errors.BadRequest(paymentv1.ErrorReason_PAYMENT_CANNOT_REFUND.String(), "payment cannot be refunded")
 	ErrPaymentInvalidTransition = errors.BadRequest(paymentv1.ErrorReason_PAYMENT_INVALID_TRANSITION.String(), "payment status transition not allowed")
 )
 
@@ -81,8 +81,8 @@ type PaymentRepo interface {
 }
 
 type PaymentUsecase struct {
-	repo    PaymentRepo
-	outbox  OutboxPublisher
+	repo   PaymentRepo
+	outbox OutboxPublisher
 }
 
 func NewPaymentUsecase(repo PaymentRepo, outbox OutboxPublisher) *PaymentUsecase {

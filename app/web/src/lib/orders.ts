@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PROTOBUF_JSON } from "./kratos";
 
 export const orderURL = `${process.env.ORDER_API_URL ?? "http://localhost:8004"}/v1/orders`;
 
@@ -15,6 +16,7 @@ export async function getOrderReceipt(id: string, userId: string) {
   try {
     const response = await fetch(`${orderURL}/${id}`, {
       cache: "no-store",
+      headers: { Accept: PROTOBUF_JSON },
       signal: AbortSignal.timeout(5_000),
     });
     if (!response.ok) return null;

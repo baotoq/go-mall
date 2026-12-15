@@ -2,12 +2,12 @@ package data
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"gomall/app/catalog/internal/conf"
 	"gomall/app/catalog/internal/data/ent"
 
-	"github.com/go-kratos/kratos/v2/log"
 	"github.com/google/wire"
 	_ "github.com/lib/pq"
 )
@@ -18,7 +18,7 @@ type Data struct {
 	db *ent.Client
 }
 
-func NewData(c *conf.Data, logger log.Logger) (*Data, func(), error) {
+func NewData(c *conf.Data, logger *slog.Logger) (*Data, func(), error) {
 	client, err := ent.Open(c.Database.Driver, c.Database.Source)
 	if err != nil {
 		return nil, nil, err
@@ -31,7 +31,7 @@ func NewData(c *conf.Data, logger log.Logger) (*Data, func(), error) {
 	}
 	cleanup := func() {
 		if err := client.Close(); err != nil {
-			log.NewHelper(logger).Error(err)
+			logger.Error("close database", "err", err)
 		}
 	}
 	return &Data{db: client}, cleanup, nil
