@@ -1,0 +1,22 @@
+{
+  "appHost": {
+    "path": "apphost.go",
+    "language": "go"
+  },
+  "packages": {
+    "Aspire.Hosting.Go": "17.0.1",
+    "Aspire.Hosting.JavaScript": "17.0.1",
+    "Aspire.Hosting.PostgreSQL": "17.0.1",
+    "Aspire.Hosting.Redis": "17.0.1"
+  },
+  "profiles": {
+    "http": {
+      "applicationUrl": "http://localhost:15016",
+      "environmentVariables": {
+        "ASPIRE_DASHBOARD_OTLP_ENDPOINT_URL": "http://localhost:19129",
+        "ASPIRE_RESOURCE_SERVICE_ENDPOINT_URL": "http://localhost:20115",
+        "ASPIRE_ALLOW_UNSECURED_TRANSPORT": "true"
+      }
+    }
+  }
+}

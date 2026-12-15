@@ -65,11 +65,11 @@ When `saga.enabled=false`, the `Checkout` RPC returns `501 Unimplemented` and ca
 
 ## Dev mode quickstart
 
-Assumes Tilt is running (`make dev`) with the order service on port `8000` and payment service on port `8001`. Requires `saga.enabled=true` in `configs/config.yaml` and a Dapr sidecar with `workflowstore` configured.
+Set `saga.enabled=true` in `configs/config.yaml` before running `make dev`. Aspire starts the order service on port `8004`, payment on port `8003`, and configures the order Dapr sidecar with `workflowstore`. Set `PAYMENT_ACCESS_TOKEN` to a Keycloak access token for the payment requests below.
 
 ```bash
 # 1. Start a checkout (saga.enabled=true required)
-curl -X POST http://localhost:8000/v1/orders/checkout \
+curl -X POST http://localhost:8004/v1/orders/checkout \
   -H 'Content-Type: application/json' \
   -d '{
     "idempotency_key": "11111111-2222-3333-4444-555555555555",
@@ -85,20 +85,22 @@ curl -X POST http://localhost:8000/v1/orders/checkout \
 
 ```bash
 # 2. Poll status
-curl http://localhost:8000/v1/orders/checkout/<checkout_id>
+curl http://localhost:8004/v1/orders/checkout/<checkout_id>
 # → {"state":"RUNNING|COMPLETED|FAILED|FAILED_AFTER_PIVOT", "order_id":"...", "payment_id":"...", "attempts":0, "error":""}
 ```
 
 ```bash
 # 3. Simulate happy-path payment completion (drives the saga forward)
-curl -X POST http://localhost:8001/v1/payments/<payment_id>/complete \
+curl -X POST http://localhost:8003/v1/payments/<payment_id>/complete \
+  -H "Authorization: Bearer $PAYMENT_ACCESS_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{}'
 ```
 
 ```bash
 # 4. Simulate failure (compensates the order)
-curl -X POST http://localhost:8001/v1/payments/<payment_id>/fail \
+curl -X POST http://localhost:8003/v1/payments/<payment_id>/fail \
+  -H "Authorization: Bearer $PAYMENT_ACCESS_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"reason_code": "insufficient_funds"}'
 ```

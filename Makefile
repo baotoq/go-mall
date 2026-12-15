@@ -1,6 +1,8 @@
 GOHOSTOS:=$(shell go env GOHOSTOS)
 GOPATH:=$(shell go env GOPATH)
 VERSION=$(shell git describe --tags --always)
+ASPIRE ?= aspire
+ASPIRE_RUN_FLAGS ?=
 
 ifeq ($(GOHOSTOS), windows)
     #the `find.exe` is different from `find` in bash/shell.
@@ -130,14 +132,9 @@ verify-saga-config:
 	@yq -e '.spec.template.metadata.annotations."dapr.io/config"' deploy/k8s/base/app/order.yaml | grep -q 'order-workflow-config' && echo PASS || { echo FAIL; exit 1; }
 
 .PHONY: dev
-# start dev environment, Delve starts immediately
+# start the local stack in Aspire
 dev:
-	tilt up -- --continue
-
-.PHONY: debug
-# start dev environment, wait for debugger to attach
-debug:
-	tilt up
+	$(ASPIRE) run --apphost deploy/aspire/apphost.go $(ASPIRE_RUN_FLAGS)
 
 .PHONY: all
 # generate all

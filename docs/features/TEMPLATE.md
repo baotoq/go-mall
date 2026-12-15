@@ -67,7 +67,7 @@ ent schema additions, new tables, indexes.
 - **Unit:** behaviour-level tests in `…_test.go`.
 - **Integration:** real DB / real broker via testcontainers; cover the happy path + 1 failure case per AC.
 - **E2E:** if user-visible, exercise from `app/web` Playwright suite.
-- **Manual smoke:** steps to verify in `tilt up`.
+- **Manual smoke:** steps to verify against the Aspire stack started with `make dev`.
 
 ## Open questions
 

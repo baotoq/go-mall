@@ -1,0 +1,20 @@
+apiVersion: dapr.io/v1alpha1
+kind: Component
+metadata:
+  name: workflowstore
+spec:
+  type: state.postgresql
+  version: v2
+  metadata:
+    - name: connectionString
+      secretKeyRef:
+        name: secrets
+        key: WORKFLOWSTORE_DATABASE_CONNECTION_STRING
+    - name: actorStateStore
+      value: "true"
+    - name: cleanupInterval
+      value: "1h"
+auth:
+  secretStore: secretstore
+scopes:
+  - order

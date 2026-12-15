@@ -13,8 +13,7 @@ make config      # generate Go structs from internal conf.proto files
 make generate    # run go generate ./... + go mod tidy (wire + ent)
 make build       # build all service binaries → ./bin/
 make all         # api + config + generate
-make dev         # tilt up --continue (dev env, Delve starts immediately)
-make debug       # tilt up (Delve waits for debugger to attach on :2345)
+make dev         # start the local stack with Aspire
 ```
 
 ### Per-app (run from app/<service>/, e.g. app/catalog/)
@@ -110,16 +109,11 @@ Each service fetches its DB credentials from the secret store using a service-sp
 
 ent ORM with PostgreSQL (`lib/pq` driver). Schema lives in `internal/data/ent/schema/`. After editing schema, run `make ent`. `data.NewData` calls `client.Schema.Create` on startup (auto-migrate).
 
-### Local dev environment (Tilt)
+### Local development with Aspire
 
-`tilt up` / `make dev` targets Docker Desktop or OrbStack (`allow_k8s_contexts`). The workflow:
-1. `compile` local resource builds a Linux binary into `./dist/<service>` on every Go source change
-2. Binary is synced into the running container — no image rebuild
-3. Delve debugger runs inside the container; VS Code launch config at `.vscode/launch.json` connects to `:2345`
-4. Helm chart at `deploy/helm/` provisions Postgres, Redis, pgAdmin in the `go-mall` namespace
-5. Dapr is installed via Helm into `dapr-system` namespace
-
-Port forwards: HTTP `8000`, gRPC `9000`, Delve `2345`, Postgres `5432`, Redis `6379`, pgAdmin `5050`.
+Run `make dev` to launch the services and dependencies defined in
+`deploy/aspire/apphost.go`. Open the Aspire dashboard link printed at startup.
+See [README.md](README.md) for prerequisites, service ports, and debugging.
 
 ## Testing
 

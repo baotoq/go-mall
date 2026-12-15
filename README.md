@@ -6,10 +6,10 @@ A microservice e-commerce monorepo built with [go-kratos](https://github.com/go-
 
 | Service | Domain | Port (HTTP) | Port (gRPC) |
 |---------|--------|-------------|-------------|
-| `catalog` | Products & categories (CRUD, search, pagination) | 8000 | 9000 |
-| `cart` | Session-based shopping carts | 8001 | 9001 |
-| `order` | Order lifecycle (PENDING → PAID → SHIPPED → DELIVERED/CANCELLED) | 8002 | 9002 |
-| `payment` | Payment record ledger | 8004 | 9004 |
+| `catalog` | Products & categories (CRUD, search, pagination) | 8001 | 9001 |
+| `cart` | Session-based shopping carts | 8002 | 9002 |
+| `order` | Order lifecycle (PENDING → PAID → SHIPPED → DELIVERED/CANCELLED) | 8004 | 9004 |
+| `payment` | Payment record ledger | 8003 | 9003 |
 | `web` | Next.js BFF + storefront | 3000 | — |
 
 ## Tech Stack
@@ -17,16 +17,15 @@ A microservice e-commerce monorepo built with [go-kratos](https://github.com/go-
 - **Go services:** go-kratos, ent ORM, PostgreSQL, Google Wire, Dapr sidecar
 - **Frontend:** Next.js (App Router), TypeScript, Tailwind CSS, shadcn/ui
 - **Infrastructure:** Kubernetes (Helm), Dapr, Keycloak (JWT), Redis
-- **Local dev:** Tilt + Docker Desktop / OrbStack
+- **Local dev:** Aspire Go AppHost + Docker Desktop or OrbStack
 
 ## Prerequisites
 
 - Go 1.26+
-- Node.js 20+
+- Node.js 20.19+ and npm
 - Docker Desktop or OrbStack
-- `kubectl` + `helm`
-- Tilt (`brew install tilt-dev/tap/tilt`)
-- Dapr CLI (`brew install dapr/tap/dapr-cli`)
+- [Aspire CLI 17.0.1 or later](https://aspire.dev/get-started/install-cli/)
+- Dapr CLI and a local 1.17.x runtime. Install the runtime with `dapr init --slim --runtime-version 1.17.6`.
 
 ## Getting Started
 
@@ -36,24 +35,36 @@ A microservice e-commerce monorepo built with [go-kratos](https://github.com/go-
 make init        # installs protoc plugins, wire, ent CLI
 ```
 
-### Local dev (Tilt)
+### Local development with Aspire
+
+Copy `app/web/.env.example` to `app/web/.env` if it does not exist, then set
+`AUTH_SECRET` to the output of `openssl rand -base64 32`.
 
 ```bash
-make dev         # tilt up --continue (Delve starts immediately)
-make debug       # tilt up (Delve waits for attach on :2345)
+make dev
 ```
 
-Tilt builds a Linux binary, syncs it into the running container, and port-forwards:
+Open the dashboard link printed by Aspire. The storefront is available at
+`http://localhost:3000`. Aspire starts the four Go services, Next.js, four Dapr
+sidecars, Dapr placement and scheduler, PostgreSQL, Redis, Keycloak, and pgAdmin.
+If you installed `daprd` to a custom location, set `DAPRD_PATH` to its absolute
+path. The containers use development credentials and ephemeral storage.
 
-| Resource | Port |
-|----------|------|
-| HTTP | 8000 |
-| gRPC | 9000 |
-| Delve | 2345 |
-| Postgres | 5432 |
+| Resource | Local port |
+|----------|------------|
+| PostgreSQL | 5432 |
 | Redis | 6379 |
+| Keycloak | 8080 |
 | pgAdmin | 5050 |
-| Web (Next.js) | 3000 |
+
+The [Go AppHost guide](https://aspire.dev/app-host/go-apphost/) describes the
+preview Go AppHost and the generated SDK. Run
+`aspire restore --apphost deploy/aspire/apphost.go` to regenerate
+`deploy/aspire/.aspire/` on demand. Aspire also restores it during startup.
+
+To attach Delve to a running Go service, use the Aspire and Go extensions in VS
+Code and select **Attach debugger** on the service in the Aspire view. See the
+[Go debugging guide](https://aspire.dev/integrations/frameworks/go/go-host/?aspire-lang=go).
 
 ### Code generation
 
@@ -121,7 +132,8 @@ Catalog read endpoints are public. Write endpoints require a JWT validated again
 
 Each service expects a Dapr sidecar (gRPC on `DAPR_GRPC_PORT`, default `50001`). Dapr is used for:
 - **Secret store** — DB credentials and Keycloak URL injected at startup
-- **Pub/Sub** — declared but not yet active
+- **Pub/Sub** — Redis-backed messaging
+- **Workflow state** — PostgreSQL-backed state for order workflows
 
 Services retry the sidecar 12× at 5s intervals (60s total) and panic on failure.
 
@@ -131,6 +143,7 @@ Services retry the sidecar 12× at 5s intervals (60s total) and panic on failure
 api/            ← protobuf definitions
 app/            ← service implementations + web frontend
 deploy/
+  aspire/       ← local AppHost and Dapr components
   helm/         ← Helm chart (Postgres, Redis, pgAdmin)
   k8s/          ← Kubernetes manifests + Dapr component configs
   keycloak/     ← Keycloak realm config

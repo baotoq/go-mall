@@ -2,17 +2,12 @@
 .git/
 .gitignore
 
-# Local build outputs (bin/ is the production output; dist/ is dev-only and needed by Dockerfile.dev)
+# Local build outputs
 bin/
+dist/
 
-# Tilt / Claude tooling
-.tiltignore
-Tiltfile
+# Claude tooling
 .claude/
-
-# Dev Dockerfiles (not needed inside build context)
-app/greeter/Dockerfile.dev
-app/greeter/Dockerfile.dev.debug
 
 # K8s / deploy configs
 deploy/

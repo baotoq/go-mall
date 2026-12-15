@@ -7,6 +7,7 @@ import (
 	"gomall/app/payment/internal/conf"
 	"gomall/pkg/outbox"
 	"gomall/pkg/secrets"
+	pkgserver "gomall/pkg/server"
 
 	dapr "github.com/dapr/go-sdk/client"
 	"github.com/go-kratos/kratos/v2"
@@ -26,7 +27,7 @@ var (
 	Version string
 
 	flagconf string
-	id, _   = os.Hostname()
+	id, _    = os.Hostname()
 )
 
 func init() {
@@ -83,6 +84,9 @@ func main() {
 	if err := c.Scan(&bc); err != nil {
 		panic(err)
 	}
+
+	bc.Server.Http.Addr = pkgserver.ListenAddress(bc.Server.Http.Addr, "GOMALL_HTTP_PORT")
+	bc.Server.Grpc.Addr = pkgserver.ListenAddress(bc.Server.Grpc.Addr, "GOMALL_GRPC_PORT")
 
 	sec := secrets.Parse(secret, "PAYMENT_DATABASE_CONNECTION_STRING")
 	bc.Data.Database.Source = sec.DatabaseConnectionString
