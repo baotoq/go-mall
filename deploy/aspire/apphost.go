@@ -120,6 +120,7 @@ func main() {
 	web := builder.AddNextJsApp("web", "../../app/web").
 		WithNpm(aspire.NpmInstallCommand("ci")).
 		WithHttpEndpoint(aspire.HttpEndpointPort(3000), aspire.HttpEndpointEnv("PORT")).
+		WithHttpHealthCheck(aspire.HttpHealthCheckPath("/")).
 		WithEnvironment("KEYCLOAK_INTERNAL_URL", keycloak.GetEndpoint("http")).
 		WithEnvironment("KEYCLOAK_CLIENT_ID", "gomall-frontend").
 		WithEnvironment("KEYCLOAK_CLIENT_SECRET", "dev-secret-change-in-prod").
@@ -136,6 +137,16 @@ func main() {
 	if secret := os.Getenv("AUTH_SECRET"); secret != "" {
 		web.WithEnvironment("AUTH_SECRET", secret)
 	}
+
+	builder.AddExecutable("web-e2e", "npm", "../../app/web", []string{"run", "test:e2e", "--", "--workers=2"}).
+		WithExplicitStart().
+		WithParentRelationship(web).
+		WithEnvironment("GOMALL_E2E_USE_RUNNING_STACK", "1").
+		WithEnvironment("GOMALL_E2E_WEB_URL", web.GetEndpoint("http")).
+		WithEnvironment("GOMALL_E2E_CATALOG_URL", apps["catalog"].GetEndpoint("http")).
+		WithEnvironment("GOMALL_E2E_CART_URL", apps["cart"].GetEndpoint("http")).
+		WithEnvironment("GOMALL_E2E_ORDER_URL", apps["order"].GetEndpoint("http")).
+		WaitFor(web)
 
 	application, err := builder.Build()
 	if err != nil {

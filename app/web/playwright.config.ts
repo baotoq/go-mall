@@ -20,11 +20,14 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
     },
   ],
-  webServer: {
-    command: "make -C ../.. dev ASPIRE_RUN_FLAGS=--non-interactive",
-    url: webURL,
-    timeout: 300_000,
-    gracefulShutdown: { signal: "SIGINT", timeout: 15_000 },
-    env: { AUTH_SECRET: randomBytes(32).toString("base64") },
-  },
+  webServer:
+    process.env.GOMALL_E2E_USE_RUNNING_STACK === "1"
+      ? undefined
+      : {
+          command: "make -C ../.. dev ASPIRE_RUN_FLAGS=--non-interactive",
+          url: webURL,
+          timeout: 300_000,
+          gracefulShutdown: { signal: "SIGINT", timeout: 15_000 },
+          env: { AUTH_SECRET: randomBytes(32).toString("base64") },
+        },
 });

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { webURL } from "./fixtures";
 
 // Aspire starts Keycloak with the gomall realm and serves the storefront.
 // Each test creates its own user via the live `/api/auth/register` endpoint
@@ -32,7 +33,7 @@ test.describe("Auth", () => {
     const password = "TestPass123!";
 
     const register = await request.post("/api/auth/register", {
-      headers: { Origin: "http://localhost:3000" },
+      headers: { Origin: webURL },
       data: { email, password },
     });
     expect(register.ok()).toBe(true);

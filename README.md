@@ -81,6 +81,11 @@ Playwright starts Aspire, seeds the catalog, creates its own carts and accounts,
 and shuts down the stack after the tests. Checkout exercises the running Go
 order service. Test data lives in the disposable local stack.
 
+If Aspire is already running, expand `web` in the dashboard and select
+**Start** on `web-e2e`. This runs the same suite against the current development
+stack and streams the results to the resource's console. Install Playwright's
+Chromium in advance using the command above.
+
 ### Code generation
 
 ```bash
