@@ -22,7 +22,7 @@ A microservice e-commerce monorepo built with [go-kratos](https://github.com/go-
 ## Prerequisites
 
 - Go 1.26+
-- Node.js 20.19+ and npm
+- Node.js 24.15 or a newer Node 24 release, and npm
 - Docker Desktop or OrbStack
 - [Aspire CLI 17.0.1 or later](https://aspire.dev/get-started/install-cli/)
 - Dapr CLI and a local 1.17.x runtime. Install the runtime with `dapr init --slim --runtime-version 1.17.6`.
