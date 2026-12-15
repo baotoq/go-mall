@@ -1,0 +1,5 @@
+[plugins."andrej-karpathy-skills@go-mall"]
+enabled = true
+
+[plugins."cc-skills-golang@go-mall"]
+enabled = true
