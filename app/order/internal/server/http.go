@@ -11,12 +11,14 @@ import (
 
 	"github.com/go-kratos/kratos/v3/middleware/recovery"
 	"github.com/go-kratos/kratos/v3/transport/http"
+	jwtv5 "github.com/golang-jwt/jwt/v5"
 )
 
-func NewHTTPServer(c *conf.Server, order *service.OrderService, sub *OrderSubscriber, logger *slog.Logger) *http.Server {
+func NewHTTPServer(c *conf.Server, key jwtv5.Keyfunc, order *service.OrderService, sub *OrderSubscriber, logger *slog.Logger) *http.Server {
 	var opts = []http.ServerOption{
 		http.Middleware(
 			recovery.Recovery(),
+			orderJWT(key),
 			pkgserver.ProtoValidation(),
 		),
 	}

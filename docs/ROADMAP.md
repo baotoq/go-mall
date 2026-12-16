@@ -8,7 +8,7 @@ Repo-grounded roadmap. Each item lists the concrete service(s), files, and infra
 |------|--------|
 | Services | `catalog`, `cart`, `order`, `payment`, `web` (Next.js) |
 | Shared packages | `pkg/id` (UUIDv7), `pkg/money`, `pkg/bootstrap`, `pkg/outbox` (txn outbox + inbox), `pkg/secrets`, `pkg/server` (cors, health) |
-| Auth (JWT via Keycloak) | Wired: `catalog` (writes), `payment`. Missing: `cart`, `order` |
+| Auth (JWT via Keycloak) | Wired: `catalog` (writes), `order`, `payment`. Pending: `cart` |
 | Cross-service calls | The storefront calls cart and order over HTTP. Go services coordinate payment through Dapr events. |
 | Events | `order` publishes `order.created` and `payment.requested`. Payment consumes requests and publishes `payment.completed` and `payment.failed`, which order consumes. The catalog stock consumer is pending. |
 | Dapr | Secret store, Redis-backed Pub/Sub, and a PostgreSQL workflow state store are configured. |
@@ -27,10 +27,8 @@ Repo-grounded roadmap. Each item lists the concrete service(s), files, and infra
 Block: cannot run real ecommerce flows safely without these.
 
 ### 0.1 — Auth on `cart` and `order`
-- **Why:** anyone can read/mutate carts and orders by guessing IDs; payment already requires JWT.
-- **Touches:** `app/cart/internal/server/{grpc,http}.go`, `app/order/internal/server/{grpc,http}.go`, `app/<svc>/internal/conf/conf.proto` (add JWKS URL like `catalog`), Wire providers, K8s `secretstore` keys (`CART_KEYCLOAK_JWKS_URL`, `ORDER_KEYCLOAK_JWKS_URL` with shared fallback).
-- **Pattern reference:** copy from `app/payment/internal/server/*.go`.
-- **Acceptance:** all write RPCs reject missing/invalid JWT; read RPCs allow service-token or owner-only access.
+- **Implemented:** Order requires Keycloak JWTs over HTTP and gRPC. Requests are scoped to the token subject, including checkout status before an order exists.
+- **Remaining:** bind authenticated carts to the caller and define the guest cart authentication contract.
 
 ### 0.2 — Order → Catalog price validation
 - **Why:** `cart` accepts caller-supplied prices; `order` snapshots them. A malicious client can buy at any price.

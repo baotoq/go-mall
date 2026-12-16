@@ -73,7 +73,7 @@ func main() {
 		panic(err)
 	}
 	defer daprClient.Close()
-	secret, err := secrets.LoadSecrets(daprClient, logger)
+	secret, err := secrets.LoadSecrets(daprClient, logger, secrets.WithMaxAttempts(12))
 	if err != nil {
 		panic(err)
 	}
@@ -88,6 +88,10 @@ func main() {
 
 	sec := secrets.Parse(secret, "ORDER_DATABASE_CONNECTION_STRING")
 	bc.Data.Database.Source = sec.DatabaseConnectionString
+	bc.Server.Auth = &conf.Server_Auth{JwksUrl: secret["ORDER_KEYCLOAK_JWKS_URL"]}
+	if bc.Server.Auth.JwksUrl == "" {
+		bc.Server.Auth.JwksUrl = sec.KeycloakJWKSURL
+	}
 	if bc.Data.Workflow == nil {
 		bc.Data.Workflow = &conf.Data_Workflow{}
 	}

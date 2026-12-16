@@ -8,7 +8,6 @@ import (
 	"gomall/app/order/internal/conf"
 
 	"github.com/go-kratos/kratos/v3/errors"
-	"github.com/google/uuid"
 )
 
 type OrderService struct {
@@ -23,8 +22,9 @@ func NewOrderService(uc *biz.OrderUsecase, checkout *biz.CheckoutUsecase, sagaCf
 }
 
 func (s *OrderService) CreateOrder(ctx context.Context, req *v1.CreateOrderRequest) (*v1.Order, error) {
-	if req.UserId == "" {
-		return nil, errors.BadRequest(v1.ErrorReason_INVALID_ARGUMENT.String(), "user_id required")
+	userID, err := orderSubject(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if req.SessionId == "" {
 		return nil, errors.BadRequest(v1.ErrorReason_INVALID_ARGUMENT.String(), "session_id required")
@@ -43,7 +43,7 @@ func (s *OrderService) CreateOrder(ctx context.Context, req *v1.CreateOrderReque
 		})
 	}
 	o := &biz.Order{
-		UserID:    req.UserId,
+		UserID:    userID,
 		SessionID: req.SessionId,
 		Items:     items,
 		Currency:  req.Currency,
@@ -56,11 +56,7 @@ func (s *OrderService) CreateOrder(ctx context.Context, req *v1.CreateOrderReque
 }
 
 func (s *OrderService) GetOrder(ctx context.Context, req *v1.GetOrderRequest) (*v1.Order, error) {
-	id, err := uuid.Parse(req.Id)
-	if err != nil {
-		return nil, errors.BadRequest(v1.ErrorReason_INVALID_ARGUMENT.String(), "invalid id")
-	}
-	res, err := s.uc.GetByID(ctx, id)
+	res, err := s.ownedOrder(ctx, req.Id)
 	if err != nil {
 		return nil, err
 	}
@@ -68,11 +64,15 @@ func (s *OrderService) GetOrder(ctx context.Context, req *v1.GetOrderRequest) (*
 }
 
 func (s *OrderService) ListOrders(ctx context.Context, req *v1.ListOrdersRequest) (*v1.ListOrdersResponse, error) {
+	userID, err := orderSubject(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var statusStr string
 	if req.Status != v1.OrderStatus_ORDER_STATUS_UNSPECIFIED {
 		statusStr = v1.OrderStatus_name[int32(req.Status)]
 	}
-	orders, total, err := s.uc.ListOrders(ctx, req.UserId, statusStr, int(req.Page), int(req.PageSize))
+	orders, total, err := s.uc.ListOrders(ctx, userID, statusStr, int(req.Page), int(req.PageSize))
 	if err != nil {
 		return nil, err
 	}
@@ -84,12 +84,12 @@ func (s *OrderService) ListOrders(ctx context.Context, req *v1.ListOrdersRequest
 }
 
 func (s *OrderService) UpdateOrderStatus(ctx context.Context, req *v1.UpdateOrderStatusRequest) (*v1.Order, error) {
-	id, err := uuid.Parse(req.Id)
+	order, err := s.ownedOrder(ctx, req.Id)
 	if err != nil {
-		return nil, errors.BadRequest(v1.ErrorReason_INVALID_ARGUMENT.String(), "invalid id")
+		return nil, err
 	}
 	statusStr := v1.OrderStatus_name[int32(req.Status)]
-	res, err := s.uc.UpdateStatus(ctx, id, statusStr)
+	res, err := s.uc.UpdateStatus(ctx, order.ID, statusStr)
 	if err != nil {
 		return nil, err
 	}
@@ -97,11 +97,11 @@ func (s *OrderService) UpdateOrderStatus(ctx context.Context, req *v1.UpdateOrde
 }
 
 func (s *OrderService) CancelOrder(ctx context.Context, req *v1.CancelOrderRequest) (*v1.Order, error) {
-	id, err := uuid.Parse(req.Id)
+	order, err := s.ownedOrder(ctx, req.Id)
 	if err != nil {
-		return nil, errors.BadRequest(v1.ErrorReason_INVALID_ARGUMENT.String(), "invalid id")
+		return nil, err
 	}
-	res, err := s.uc.Cancel(ctx, id)
+	res, err := s.uc.Cancel(ctx, order.ID)
 	if err != nil {
 		return nil, err
 	}

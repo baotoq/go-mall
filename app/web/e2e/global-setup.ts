@@ -2,9 +2,9 @@ import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
-import { expect } from "@playwright/test";
-import { keycloakURL, paymentURL } from "./api";
-import { cartURL, catalogURL, orderURL } from "./fixtures";
+import { expect, request as playwrightRequest } from "@playwright/test";
+import { account, api, keycloakURL, paymentURL, write } from "./api";
+import { cartURL, catalogURL, orderURL, webURL } from "./fixtures";
 
 async function captureAspireLogs() {
   const control = process.env.GOMALL_E2E_CONTROL_FILE;
@@ -73,16 +73,22 @@ export default async function globalSetup() {
   );
   if (["saga", "recovery"].includes(process.env.GOMALL_E2E_PROFILE ?? "")) {
     // Empty checkout is rejected during validation with an enabled worker.
-    const response = await fetch(`${orderURL}/v1/orders/checkout`, {
-      method: "POST",
-      headers: { "Content-Type": "application/protojson" },
-      body: "{}",
-      signal: AbortSignal.timeout(5_000),
-    });
-    if (response.status !== 400)
-      throw new Error(
-        `Expected enabled saga profile, got checkout HTTP ${response.status}`,
+    const request = await playwrightRequest.newContext({ baseURL: webURL });
+    try {
+      const owner = await account(request);
+      const response = await api(
+        request,
+        `${orderURL}/v1/orders/checkout`,
+        write("POST", {}),
+        owner,
       );
+      if (response.status() !== 400)
+        throw new Error(
+          `Expected enabled saga profile, got checkout HTTP ${response.status()}`,
+        );
+    } finally {
+      await request.dispose();
+    }
     return captureAspireLogs;
   }
   const response = await fetch(`${catalogURL}/v1/admin/seed`, {

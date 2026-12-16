@@ -14,6 +14,7 @@ paths:
             parameters:
                 - name: userId
                   in: query
+                  description: Results are scoped to the authenticated subject.
                   schema:
                     type: string
                 - name: status
@@ -171,6 +172,7 @@ components:
                     type: string
                 userId:
                     type: string
+                    description: The authenticated subject determines the checkout owner.
                 sessionId:
                     type: string
                 currency:
@@ -205,6 +207,7 @@ components:
             properties:
                 userId:
                     type: string
+                    description: The authenticated subject determines the order owner.
                 sessionId:
                     type: string
                 items:

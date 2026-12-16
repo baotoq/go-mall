@@ -24,21 +24,15 @@ type Status = {
   error?: string;
 };
 
-export function status(request: APIRequestContext, id: string) {
-  return api(request, `${orders}/checkout/${id}`).then(body<Status>);
-}
-
 export async function start(request: APIRequestContext, owner: Account) {
   const input = { ...orderInput(owner.sub), idempotencyKey: randomUUID() };
   const schedule = () =>
-    api(request, `${orders}/checkout`, write("POST", input)).then(
+    api(request, `${orders}/checkout`, write("POST", input), owner).then(
       body<Checkout>,
     );
   const { checkoutId } = await schedule();
   const listOrders = () =>
-    api(request, orders, { params: { user_id: owner.sub } }).then(
-      body<{ orders?: Order[] }>,
-    );
+    api(request, orders, {}, owner).then(body<{ orders?: Order[] }>);
   await expect
     .poll(async () => (await listOrders()).orders?.length ?? 0, {
       ...poll,
@@ -92,7 +86,10 @@ export async function start(request: APIRequestContext, owner: Account) {
   }
 
   const readOrder = () =>
-    api(request, `${orders}/${orderId}`).then(body<Order>);
+    api(request, `${orders}/${orderId}`, {}, owner).then(body<Order>);
+  const statusResponse = () =>
+    api(request, `${orders}/checkout/${checkoutId}`, {}, owner);
+  const readStatus = () => statusResponse().then(body<Status>);
   return {
     input,
     schedule,
@@ -101,6 +98,8 @@ export async function start(request: APIRequestContext, owner: Account) {
     pending,
     drive,
     readOrder,
+    readStatus,
+    statusResponse,
     checkoutId,
     orderId,
   };

@@ -2,6 +2,7 @@ package biz_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -9,10 +10,15 @@ import (
 	"testing"
 	"time"
 
+	workflowapi "github.com/dapr/durabletask-go/api"
+	"github.com/dapr/durabletask-go/api/protos"
+	"github.com/dapr/durabletask-go/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"gomall/app/order/internal/biz"
 )
@@ -205,40 +211,6 @@ func unwrapAllForTest(err error) error {
 	}
 }
 
-// countingIdempotencyKeyRepo wraps stub and counts Get calls.
-type countingIdempotencyKeyRepo struct {
-	*stubIdempotencyKeyRepo
-	getCalls int
-}
-
-func (r *countingIdempotencyKeyRepo) Get(ctx context.Context, key string) (biz.StoredCheckout, bool, error) {
-	r.getCalls++
-	return r.stubIdempotencyKeyRepo.Get(ctx, key)
-}
-
-func TestCheckout_DuplicateSameUser_emptyOrderID_attemptsRecovery(t *testing.T) {
-	// Arrange — stored checkout has empty OrderID (the C2 bug case)
-	inner := newStubIdempotencyKeyRepo()
-	idem := &countingIdempotencyKeyRepo{stubIdempotencyKeyRepo: inner}
-	storedKey := "idem-key-empty"
-	storedCheckoutID := "checkout-" + storedKey
-	idem.data[storedKey] = biz.StoredCheckout{
-		CheckoutID: storedCheckoutID,
-		UserID:     "user-1",
-		OrderID:    "", // empty — triggers recovery attempt
-	}
-	uc := biz.NewCheckoutUsecase(nil, idem, defaultSagaCfg(), noopLogger())
-	in := checkoutInput(storedKey, "user-1")
-
-	// Act
-	checkoutID, _, err := uc.Schedule(context.Background(), in)
-
-	// Assert — fix: fetchExisting is called (Get called twice: once in main path, once in fetchExisting)
-	require.NoError(t, err)
-	assert.Equal(t, storedCheckoutID, checkoutID)
-	assert.Equal(t, 2, idem.getCalls, "fetchExisting should call Get a second time to attempt recovery")
-}
-
 func TestCheckout_zeroMaxPaymentAttempts_returnsError(t *testing.T) {
 	cfg := defaultSagaCfg()
 	cfg.MaxPaymentAttempts = 0
@@ -265,3 +237,80 @@ func TestCheckout_unwrapAll_joinedErrors_detectsAlreadyExists(t *testing.T) {
 }
 
 func noopLogger() *slog.Logger { return slog.New(slog.DiscardHandler) }
+
+// pendingCheckoutConn supplies the workflow input before any order exists.
+type pendingCheckoutConn struct {
+	grpc.ClientConnInterface
+	input *wrapperspb.StringValue
+}
+
+func (c pendingCheckoutConn) Invoke(_ context.Context, method string, args, reply any, _ ...grpc.CallOption) error {
+	switch method {
+	case protos.TaskHubSidecarService_StartInstance_FullMethodName:
+		if !args.(*protos.CreateInstanceRequest).GetEnforceUniqueInstanceId() {
+			return errors.New("scheduling was allowed to replace the existing workflow")
+		}
+		return status.Error(codes.AlreadyExists, "checkout already exists")
+	case protos.TaskHubSidecarService_GetInstance_FullMethodName:
+		out := reply.(*protos.GetInstanceResponse)
+		out.Exists = true
+		out.WorkflowState = &protos.WorkflowState{
+			WorkflowStatus: protos.OrchestrationStatus_ORCHESTRATION_STATUS_PENDING,
+			Input:          c.input,
+		}
+		return nil
+	default:
+		return fmt.Errorf("unexpected workflow RPC %s", method)
+	}
+}
+
+func TestCheckoutStatus_PendingCheckout_requiresWorkflowOwner(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name          string
+		subject       string
+		workflowOwner string
+	}{
+		{name: "owner", subject: "owner", workflowOwner: "owner"},
+		{name: "another account", subject: "other", workflowOwner: "owner"},
+		{name: "checkout without owner", subject: "owner"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			payload, err := json.Marshal(checkoutInput("checkout", tc.workflowOwner))
+			require.NoError(t, err)
+			conn := pendingCheckoutConn{input: wrapperspb.String(string(payload))}
+			uc := biz.NewCheckoutUsecase(workflow.NewClient(conn), nil, defaultSagaCfg(), noopLogger())
+
+			// Act
+			result, err := uc.Status(context.Background(), "checkout", tc.subject)
+
+			// Assert
+			if tc.subject != tc.workflowOwner {
+				require.ErrorIs(t, err, workflowapi.ErrInstanceNotFound)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, "PENDING", result.State)
+			assert.Empty(t, result.OrderID)
+		})
+	}
+}
+
+func TestCheckoutSchedule_ConcurrentKeyCollision_rejectsOtherOwner(t *testing.T) {
+	t.Parallel()
+
+	// Arrange
+	payload, err := json.Marshal(checkoutInput("checkout", "owner"))
+	require.NoError(t, err)
+	conn := pendingCheckoutConn{input: wrapperspb.String(string(payload))}
+	uc := biz.NewCheckoutUsecase(workflow.NewClient(conn), newStubIdempotencyKeyRepo(), defaultSagaCfg(), noopLogger())
+
+	// Act
+	id, _, err := uc.Schedule(context.Background(), checkoutInput("checkout", "other"))
+
+	// Assert
+	require.ErrorIs(t, err, biz.ErrCheckoutDuplicateKey)
+	assert.Empty(t, id)
+}

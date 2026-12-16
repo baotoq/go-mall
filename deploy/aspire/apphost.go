@@ -181,7 +181,7 @@ func main() {
 			WithEnvironment("DAPR_GRPC_PORT", strconv.Itoa(port(svc.daprGRPC))).
 			WaitFor(mall).
 			WaitFor(sidecar)
-		if svc.name == "catalog" || svc.name == "payment" {
+		if svc.name == "catalog" || svc.name == "payment" || svc.name == "order" {
 			app.WaitFor(keycloak)
 		}
 		apps[svc.name] = app

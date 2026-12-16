@@ -64,14 +64,18 @@ func TestGRPC(t *testing.T) {
 		}},
 		{"order", 9004, func(t *testing.T, ctx context.Context, conn *grpc.ClientConn) {
 			client := order.NewOrderServiceClient(conn)
-			input := &order.CreateOrderRequest{UserId: sub, SessionId: uuid.NewString(), Currency: "USD"}
+			input := &order.CreateOrderRequest{SessionId: uuid.NewString(), Currency: "USD"}
 			_, err := client.CreateOrder(ctx, input)
+			require.Equal(t, codes.Unauthenticated, status.Code(err))
+			auth := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
+			_, err = client.CreateOrder(auth, input)
 			require.Equal(t, codes.InvalidArgument, status.Code(err))
 			input.Items = []*order.CreateOrderItem{{ProductId: uuid.NewString(), Name: "Fixture", PriceCents: 1250, Quantity: 2}}
-			created, err := client.CreateOrder(ctx, input)
+			created, err := client.CreateOrder(auth, input)
 			require.NoError(t, err)
-			got, err := client.GetOrder(ctx, &order.GetOrderRequest{Id: created.Id})
+			got, err := client.GetOrder(auth, &order.GetOrderRequest{Id: created.Id})
 			require.NoError(t, err)
+			require.Equal(t, sub, got.UserId)
 			require.EqualValues(t, 2500, got.TotalCents)
 			require.Equal(t, order.OrderStatus_PENDING, got.Status)
 		}},

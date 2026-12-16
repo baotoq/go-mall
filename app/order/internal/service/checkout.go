@@ -16,6 +16,10 @@ import (
 )
 
 func (s *OrderService) Checkout(ctx context.Context, req *v1.CheckoutRequest) (*v1.CheckoutResponse, error) {
+	userID, err := orderSubject(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if s.sagaCfg == nil || !s.sagaCfg.Enabled {
 		return nil, kerrors.New(int(http.StatusNotImplemented), v1.ErrorReason_ER_UNSPECIFIED.String(), "checkout via saga is disabled")
 	}
@@ -45,7 +49,7 @@ func (s *OrderService) Checkout(ctx context.Context, req *v1.CheckoutRequest) (*
 
 	checkoutID, orderID, err := s.checkout.Schedule(ctx, biz.CheckoutInput{
 		IdempotencyKey: req.IdempotencyKey,
-		UserID:         req.UserId,
+		UserID:         userID,
 		SessionID:      req.SessionId,
 		Currency:       req.Currency,
 		Items:          items,
@@ -61,14 +65,18 @@ func (s *OrderService) Checkout(ctx context.Context, req *v1.CheckoutRequest) (*
 }
 
 func (s *OrderService) GetCheckoutStatus(ctx context.Context, req *v1.GetCheckoutStatusRequest) (*v1.GetCheckoutStatusResponse, error) {
+	userID, err := orderSubject(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if req.CheckoutId == "" {
 		return nil, kerrors.BadRequest(v1.ErrorReason_INVALID_ARGUMENT.String(), "checkout_id required")
 	}
 
-	res, err := s.checkout.Status(ctx, req.CheckoutId)
+	res, err := s.checkout.Status(ctx, req.CheckoutId, userID)
 	if err != nil {
 		if isNotFound(err) {
-			return nil, kerrors.NotFound(v1.ErrorReason_CHECKOUT_NOT_FOUND.String(), err.Error())
+			return nil, kerrors.NotFound(v1.ErrorReason_CHECKOUT_NOT_FOUND.String(), "checkout not found")
 		}
 		return nil, err
 	}

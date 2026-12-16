@@ -9,7 +9,7 @@ export async function orderProxy(port, faultFile) {
       const url = new URL(request.url, target);
       const isCreate = method === "POST" && url.pathname === "/v1/orders";
       const headers = {};
-      for (const name of ["accept", "content-type"]) {
+      for (const name of ["accept", "authorization", "content-type"]) {
         if (request.headers[name]) headers[name] = request.headers[name];
       }
       const data = isCreate ? await readRequest(request) : undefined;

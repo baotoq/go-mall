@@ -25,18 +25,25 @@ import (
 // Injectors from wire.go:
 
 func wireApp(confServer *conf.Server, confData *conf.Data, saga *conf.Saga, logger *slog.Logger, clientClient client.Client) (*kratos.App, func(), error) {
-	db, cleanup, err := data.ProvideSQLDB(confData)
+	keyfunc, cleanup, err := server.NewOrderJWTKeyfunc(confServer)
 	if err != nil {
 		return nil, nil, err
 	}
-	config := data.ProvideOutboxConfig()
-	outboxClient, cleanup2, err := outbox.ProvideClient(db, clientClient, config, logger)
+	db, cleanup2, err := data.ProvideSQLDB(confData)
 	if err != nil {
 		cleanup()
 		return nil, nil, err
 	}
-	dataData, cleanup3, err := data.NewData(db, outboxClient, logger)
+	config := data.ProvideOutboxConfig()
+	outboxClient, cleanup3, err := outbox.ProvideClient(db, clientClient, config, logger)
 	if err != nil {
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	dataData, cleanup4, err := data.NewData(db, outboxClient, logger)
+	if err != nil {
+		cleanup3()
 		cleanup2()
 		cleanup()
 		return nil, nil, err
@@ -44,8 +51,9 @@ func wireApp(confServer *conf.Server, confData *conf.Data, saga *conf.Saga, logg
 	orderRepo := data.NewOrderRepo(dataData, logger)
 	outboxPublisher := data.NewOutboxPublisher(outboxClient)
 	orderUsecase := biz.NewOrderUsecase(orderRepo, outboxPublisher)
-	workflowClient, cleanup4, err := data.NewWorkflowClient(logger)
+	workflowClient, cleanup5, err := data.NewWorkflowClient(logger)
 	if err != nil {
+		cleanup4()
 		cleanup3()
 		cleanup2()
 		cleanup()
@@ -55,13 +63,14 @@ func wireApp(confServer *conf.Server, confData *conf.Data, saga *conf.Saga, logg
 	sagaConfig := biz.ProvideSagaConfig(saga)
 	checkoutUsecase := biz.NewCheckoutUsecase(workflowClient, idempotencyKeyRepo, sagaConfig, logger)
 	orderService := service.NewOrderService(orderUsecase, checkoutUsecase, saga)
-	grpcServer := server.NewGRPCServer(confServer, orderService, logger)
+	grpcServer := server.NewGRPCServer(confServer, keyfunc, orderService, logger)
 	workflowDeadLetterEventRepo := data.NewWorkflowDeadLetterEventRepo(dataData, logger)
 	orderSubscriber := server.NewOrderSubscriber(workflowClient, workflowDeadLetterEventRepo, outboxClient, logger)
-	httpServer := server.NewHTTPServer(confServer, orderService, orderSubscriber, logger)
+	httpServer := server.NewHTTPServer(confServer, keyfunc, orderService, orderSubscriber, logger)
 	completedWorkflowRepo := data.NewCompletedWorkflowRepo(dataData, logger)
 	registry, err := biz.NewWorkflowRegistry(orderUsecase, completedWorkflowRepo, sagaConfig)
 	if err != nil {
+		cleanup5()
 		cleanup4()
 		cleanup3()
 		cleanup2()
@@ -74,6 +83,7 @@ func wireApp(confServer *conf.Server, confData *conf.Data, saga *conf.Saga, logg
 	reconciliationService := biz.NewReconciliationService(reconciliationRepo, saga, logger)
 	app := newApp(logger, grpcServer, httpServer, outboxClient, workflowWorker, purgeService, reconciliationService)
 	return app, func() {
+		cleanup5()
 		cleanup4()
 		cleanup3()
 		cleanup2()

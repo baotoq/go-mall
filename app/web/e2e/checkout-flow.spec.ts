@@ -22,7 +22,7 @@ test.describe("Checkout flow (signed-in)", () => {
       localStorage.getItem("cart_session_id"),
     );
     const session = await page.request.get("/api/auth/session");
-    const { user } = await session.json();
+    const { user, access_token: token } = await session.json();
 
     // Open checkout
     await page.goto("/cart");
@@ -37,7 +37,7 @@ test.describe("Checkout flow (signed-in)", () => {
     const orderId = new URL(page.url()).searchParams.get("id");
     expect(orderId).toBeTruthy();
     const response = await request.get(`${orderURL}/v1/orders/${orderId}`, {
-      headers: { Accept: PROTOBUF_JSON },
+      headers: { Accept: PROTOBUF_JSON, Authorization: `Bearer ${token}` },
     });
     await expect(response).toBeOK();
     expect(await response.json()).toMatchObject({

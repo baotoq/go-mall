@@ -11,10 +11,13 @@ export default async function Page({
   searchParams: Promise<{ id?: string }>;
 }) {
   const session = await auth();
-  if (!session?.user?.id || session.error) redirect("/signin");
+  if (!session?.user?.id || !session.access_token || session.error)
+    redirect("/signin");
 
   const { id } = await searchParams;
-  const order = id ? await getOrderReceipt(id, session.user.id) : null;
+  const order = id
+    ? await getOrderReceipt(id, session.user.id, session.access_token)
+    : null;
 
   return (
     <div className="flex-1 py-12 px-4">

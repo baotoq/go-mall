@@ -9,7 +9,8 @@ import { orderReceiptSchema, orderURL } from "@/lib/orders";
 export async function placeOrder(cartSessionId: string) {
   const session = await auth();
   const userId = session?.user?.id;
-  if (!userId || session.error) {
+  const token = session?.access_token;
+  if (!userId || !token || session.error) {
     return { error: "Sign in again to place your order." };
   }
 
@@ -29,7 +30,11 @@ export async function placeOrder(cartSessionId: string) {
   try {
     const response = await fetch(orderURL, {
       method: "POST",
-      headers: { Accept: PROTOBUF_JSON, "Content-Type": PROTOBUF_JSON },
+      headers: {
+        Accept: PROTOBUF_JSON,
+        Authorization: `Bearer ${token}`,
+        "Content-Type": PROTOBUF_JSON,
+      },
       body: JSON.stringify({
         user_id: userId,
         session_id: cartSessionId,

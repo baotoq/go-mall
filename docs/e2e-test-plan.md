@@ -21,7 +21,7 @@ Before this expansion, the [Playwright suite](../app/web/e2e/) had 23 Chromium t
 | gRPC | Go clients against the same stack | Use generated clients for one representative read and write per Go service. Compare protobuf values, validation error codes, and the registered authentication behavior. Keep the detailed endpoint matrix in HTTP to avoid running every business scenario twice. |
 | Recovery and maintenance | Dedicated disposable stack | Pause or restart the worker or sidecar with an in-flight checkout. Verify durable recovery and stable order/payment IDs. Exercise repeated delivery of the same event and late results through Dapr. Check for a stable terminal state and deduplication or DLQ handling under the documented conditions. Force a post-payment order update failure and assert `FAILED_AFTER_PIVOT`, a completed payment, and no cancellation. Exercise purge and reconciliation with short test-only settings, using read-only DB or telemetry assertions for effects that lack a public API. |
 
-Payment list cases check both explicit and omitted user filters with ownership enforced from the JWT subject. Cart and Order API tests follow their current direct access contracts. The browser separately checks session restrictions and receipt ownership at the BFF.
+Order and Payment tests verify that the JWT subject scopes list results. Two-account Order tests verify that another customer cannot read, cancel, or update an order or view checkout status. Cart API tests use session IDs. The browser also checks session restrictions and receipt ownership at the BFF.
 
 ## Test inventory
 

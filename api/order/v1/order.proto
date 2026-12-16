@@ -86,7 +86,8 @@ message CreateOrderItem {
 }
 
 message CreateOrderRequest {
-  string user_id = 1 [(buf.validate.field).string.min_len = 1];
+  // The authenticated subject determines the order owner.
+  string user_id = 1;
   string session_id = 2 [(buf.validate.field).string.min_len = 1];
   repeated CreateOrderItem items = 3 [(buf.validate.field).repeated.min_items = 1];
   string currency = 4;
@@ -97,6 +98,7 @@ message GetOrderRequest {
 }
 
 message ListOrdersRequest {
+  // Results are scoped to the authenticated subject.
   string user_id = 1;
   OrderStatus status = 2;
   int32 page_size = 3;
@@ -119,6 +121,7 @@ message CancelOrderRequest {
 
 message CheckoutRequest {
   string idempotency_key = 1;
+  // The authenticated subject determines the checkout owner.
   string user_id = 2;
   string session_id = 3;
   string currency = 4;

@@ -40,6 +40,11 @@ client──Checkout─▶ service │───▶│ OrderSaga workflow        
 
 ## Service responsibilities
 
+All Order RPCs over HTTP and gRPC require a Keycloak access token. The service uses the
+token subject as the owner for creation and checkout and scopes reads and mutations
+to that owner. Configure `ORDER_KEYCLOAK_JWKS_URL` in the Dapr `secrets` secret
+or provide the shared `KEYCLOAK_JWKS_URL`. Aspire provides the shared URL.
+
 - Order CRUD (existing): `CreateOrder`, `GetOrder`, `ListOrders`, `UpdateOrderStatus`, `CancelOrder`.
 - Checkout via Dapr Workflow saga (new): `Checkout` starts a durable workflow; `GetCheckoutStatus` polls it.
 - DLQ for orphan payment events: late `payment.completed` / `payment.failed` messages for terminated workflows are written to `workflow_dead_letter_events` instead of being silently dropped.
@@ -65,15 +70,15 @@ When `saga.enabled=false`, the `Checkout` RPC returns `501 Unimplemented` and ca
 
 ## Dev mode quickstart
 
-Set `saga.enabled=true` in `configs/config.yaml` before running `make dev`. Aspire starts the order service on port `8004`, payment on port `8003`, and configures the order Dapr sidecar with `workflowstore`. Set `PAYMENT_ACCESS_TOKEN` to a Keycloak access token for the payment requests below.
+Set `saga.enabled=true` in `configs/config.yaml` before running `make dev`. Aspire starts the order service on port `8004`, payment on port `8003`, and configures the order Dapr sidecar with `workflowstore`. Set `ACCESS_TOKEN` to a Keycloak access token for the checkout owner and use that same account for `PAYMENT_ACCESS_TOKEN`.
 
 ```bash
 # 1. Start a checkout (saga.enabled=true required)
 curl -X POST http://localhost:8004/v1/orders/checkout \
+  -H "Authorization: Bearer ${ACCESS_TOKEN}" \
   -H 'Content-Type: application/json' \
   -d '{
     "idempotency_key": "11111111-2222-3333-4444-555555555555",
-    "user_id": "user-demo-1",
     "session_id": "sess-demo-1",
     "currency": "USD",
     "items": [
@@ -85,7 +90,8 @@ curl -X POST http://localhost:8004/v1/orders/checkout \
 
 ```bash
 # 2. Poll status
-curl http://localhost:8004/v1/orders/checkout/<checkout_id>
+curl -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+  "http://localhost:8004/v1/orders/checkout/${CHECKOUT_ID}"
 # → {"state":"RUNNING|COMPLETED|FAILED|FAILED_AFTER_PIVOT", "order_id":"...", "payment_id":"...", "attempts":0, "error":""}
 ```
 

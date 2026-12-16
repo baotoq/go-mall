@@ -11,7 +11,7 @@ import {
 } from "@playwright/test";
 import { account } from "./api";
 import { catalogURL, headphones, localURL, orderURL, signIn } from "./fixtures";
-import { poll, start, status } from "./saga-fixture";
+import { poll, start } from "./saga-fixture";
 
 const run = promisify(execFile);
 const aspire = process.env.ASPIRE || "aspire";
@@ -174,7 +174,7 @@ test("order workflow resumes after restart and duplicate Dapr messages keep one 
     .toBe(200);
   await saga.drive(paymentId, "complete");
   await expect
-    .poll(() => status(request, saga.checkoutId), poll)
+    .poll(saga.readStatus, poll)
     .toMatchObject({ state: "COMPLETED", paymentId });
   expect(await saga.readOrder()).toMatchObject({ status: "PAID", paymentId });
   expect(await saga.list()).toHaveLength(1);
@@ -187,7 +187,7 @@ test("purges aged workflow history and retains a late payment result in the DLQ"
   const paymentId = await saga.pending();
   await saga.drive(paymentId, "complete");
   await expect
-    .poll(() => status(request, saga.checkoutId), poll)
+    .poll(saga.readStatus, poll)
     .toMatchObject({ state: "COMPLETED" });
   const id = uuid(saga.checkoutId);
   await sql(
@@ -202,9 +202,7 @@ test("purges aged workflow history and retains a late payment result in the DLQ"
       poll,
     )
     .toBe("1");
-  expect(
-    (await request.get(`${orderURL}/v1/orders/checkout/${id}`)).status(),
-  ).toBe(404);
+  expect((await saga.statusResponse()).status()).toBe(404);
   const eventId = randomUUID();
   await publish("payment.completed", eventId, {
     workflow_instance_id: saga.checkoutId,
@@ -236,7 +234,7 @@ test("a post-pivot order write failure leaves the paid payment intact", async ({
   try {
     await saga.drive(paymentId, "complete");
     await expect
-      .poll(() => status(request, saga.checkoutId), poll)
+      .poll(saga.readStatus, poll)
       .toMatchObject({ state: "FAILED_AFTER_PIVOT", paymentId });
     expect(await saga.readOrder()).toMatchObject({ status: "PENDING" });
     expect(await saga.list()).toMatchObject([
@@ -250,7 +248,7 @@ test("a post-pivot order write failure leaves the paid payment intact", async ({
 async function openCheckout(page: Page, request: APIRequestContext) {
   await signIn(page, request);
   const session = await page.request.get("/api/auth/session");
-  const { user } = await session.json();
+  const { user, access_token: token } = await session.json();
   const userId = uuid(user.id);
   await expect(await request.post(`${catalogURL}/v1/admin/seed`)).toBeOK();
   const product = await headphones(request);
@@ -258,7 +256,7 @@ async function openCheckout(page: Page, request: APIRequestContext) {
   await page.getByRole("button", { name: /add to cart/i }).click();
   await expect(page.locator("header").getByText(/cart\s*1/i)).toBeVisible();
   await page.goto("/checkout");
-  return { userId, product };
+  return { userId, product, token };
 }
 
 async function expectCheckoutError(page: Page) {
@@ -294,14 +292,16 @@ test("checkout retains the cart when the response is lost after the order commit
   page,
   request,
 }) => {
-  const { userId, product } = await openCheckout(page, request);
+  const { userId, product, token } = await openCheckout(page, request);
   const fault = join(dirname(await ownedApphost()), "drop-order-response");
   await writeFile(fault, userId, { mode: 0o600 });
   try {
     await expectCheckoutError(page);
     const response = await request.get(`${orderURL}/v1/orders`, {
-      headers: { Accept: "application/protojson" },
-      params: { user_id: userId },
+      headers: {
+        Accept: "application/protojson",
+        Authorization: `Bearer ${token}`,
+      },
     });
     await expect(response).toBeOK();
     expect(await response.json()).toMatchObject({

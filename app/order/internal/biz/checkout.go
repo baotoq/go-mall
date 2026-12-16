@@ -100,7 +100,7 @@ func (uc *CheckoutUsecase) Schedule(ctx context.Context, in CheckoutInput) (chec
 			if stored.OrderID == "" {
 				// OrderID was not yet known when the entry was stored — try
 				// to recover it from the workflow's own output.
-				return uc.fetchExisting(ctx, in.IdempotencyKey)
+				return uc.fetchExisting(ctx, stored.CheckoutID, in.UserID)
 			}
 			return stored.CheckoutID, stored.OrderID, nil
 		}
@@ -129,15 +129,15 @@ func (uc *CheckoutUsecase) Schedule(ctx context.Context, in CheckoutInput) (chec
 	// 2. Schedule the workflow.
 	id, schedErr := uc.wfc.ScheduleWorkflow(ctx, "OrderSaga",
 		workflow.WithInstanceID(in.IdempotencyKey),
+		workflow.NewWorkflowOptions(workflowapi.WithEnforceUniqueInstanceID()),
 		workflow.WithInput(in),
 	)
 	if schedErr != nil {
 		// 3. Detect duplicate-instance error (Delta D).
-		if st, ok := status.FromError(unwrapAll(schedErr)); ok && st.Code() == codes.AlreadyExists {
-			return uc.fetchExisting(ctx, in.IdempotencyKey)
-		}
-		if strings.Contains(schedErr.Error(), "already exists") {
-			return uc.fetchExisting(ctx, in.IdempotencyKey)
+		if status.Code(unwrapAll(schedErr)) == codes.AlreadyExists ||
+			errors.Is(schedErr, workflowapi.ErrDuplicateInstance) ||
+			strings.Contains(schedErr.Error(), "already exists") {
+			return uc.fetchExisting(ctx, in.IdempotencyKey, in.UserID)
 		}
 		return "", "", schedErr
 	}
@@ -155,70 +155,40 @@ func (uc *CheckoutUsecase) Schedule(ctx context.Context, in CheckoutInput) (chec
 	return id, "", nil
 }
 
-// fetchExisting retrieves the checkout_id and order_id for an already-scheduled
-// workflow instance. When the stored entry has an empty OrderID (e.g. the
-// activity that produces it had not yet completed at Put time), this falls
-// back to the workflow's own metadata to recover the order_id from the saga's
-// CheckoutResult output, then refreshes the idempotency-key store best-effort
-// so subsequent Get calls return it directly.
-func (uc *CheckoutUsecase) fetchExisting(ctx context.Context, idemKey string) (checkoutID, orderID string, err error) {
-	var stored StoredCheckout
-	hit := false
-	if uc.idemRepo != nil {
-		var gerr error
-		stored, hit, gerr = uc.idemRepo.Get(ctx, idemKey)
-		if gerr == nil && hit && stored.OrderID != "" {
-			return stored.CheckoutID, stored.OrderID, nil
-		}
+// fetchExisting verifies the workflow owner before returning an existing checkout.
+func (uc *CheckoutUsecase) fetchExisting(ctx context.Context, checkoutID, userID string) (string, string, error) {
+	res, err := uc.Status(ctx, checkoutID, userID)
+	if errors.Is(err, workflowapi.ErrInstanceNotFound) || status.Code(unwrapAll(err)) == codes.NotFound {
+		return "", "", ErrCheckoutDuplicateKey
 	}
-
-	// Try to recover OrderID from the workflow's own output.
-	checkoutID = idemKey
-	if hit {
-		checkoutID = stored.CheckoutID
+	if err != nil {
+		return "", "", err
 	}
-	if uc.wfc != nil {
-		res, statusErr := uc.Status(ctx, checkoutID)
-		if statusErr != nil {
-			// Workflow not found (purged) → key is stale; client must use a new key.
-			if errors.Is(statusErr, workflowapi.ErrInstanceNotFound) || status.Code(statusErr) == codes.NotFound {
-				return "", "", ErrCheckoutDuplicateKey
-			}
-			// Transient error — best-effort: return empty order_id without failing.
-			return checkoutID, "", nil
-		}
-		if res.OrderID != "" {
-			orderID = res.OrderID
-			if uc.idemRepo != nil && hit {
-				stored.OrderID = orderID
-				_ = uc.idemRepo.Put(ctx, idemKey, stored)
-			}
-			return checkoutID, orderID, nil
-		}
-	}
-	return checkoutID, "", nil
+	return checkoutID, res.OrderID, nil
 }
 
-// Status fetches the current state of a checkout workflow.
-func (uc *CheckoutUsecase) Status(ctx context.Context, checkoutID string) (CheckoutResult, error) {
+// Status checks ownership against the workflow input, which is recorded when
+// Dapr schedules the checkout, before the workflow creates its order.
+func (uc *CheckoutUsecase) Status(ctx context.Context, checkoutID, userID string) (CheckoutResult, error) {
 	meta, err := uc.wfc.FetchWorkflowMetadata(ctx, checkoutID, workflow.WithFetchPayloads(true))
 	if err != nil {
 		return CheckoutResult{}, err
 	}
+	var input CheckoutInput
+	if meta == nil || userID == "" ||
+		json.Unmarshal([]byte(meta.Input.GetValue()), &input) != nil ||
+		input.UserID != userID {
+		return CheckoutResult{}, workflowapi.ErrInstanceNotFound
+	}
 	result := CheckoutResult{
 		State: workflowStateString(meta),
 	}
-	// Deserialise the serialised output into CheckoutResult when available.
-	// WorkflowMetadata is protos.OrchestrationMetadata; output field is Output.
-	if meta != nil && meta.Output != nil {
-		raw := meta.Output.GetValue()
-		if raw != "" {
-			var cr CheckoutResult
-			if jsonErr := json.Unmarshal([]byte(raw), &cr); jsonErr == nil {
-				result = cr
-			} else {
-				uc.log.WarnContext(ctx, "checkout Status: decode workflow output failed", "err", jsonErr)
-			}
+	if raw := meta.Output.GetValue(); raw != "" {
+		var output CheckoutResult
+		if err := json.Unmarshal([]byte(raw), &output); err == nil {
+			result = output
+		} else {
+			uc.log.WarnContext(ctx, "checkout Status: decode workflow output failed", "err", err)
 		}
 	}
 	return result, nil

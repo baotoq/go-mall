@@ -16,7 +16,7 @@ New features: copy `TEMPLATE.md`, rename to `P{phase}.{n}-{slug}.md`, add a row 
 ### Phase 0 — Correctness foundations
 | ID | Feature | Status | Priority |
 |----|---------|--------|----------|
-| [P0.1](P0.1-auth-cart-order.md) | Auth on cart and order | not-started | must |
+| [P0.1](P0.1-auth-cart-order.md) | Auth on cart and order | in-progress | must |
 | [P0.2](P0.2-order-price-validation.md) | Order → Catalog price validation | not-started | must |
 | [P0.3](P0.3-stock-reservation.md) | Stock reservation via `order.created` | not-started | must |
 | [P0.4](P0.4-order-saga.md) | Order saga: react to stock + payment events | in-progress | must |

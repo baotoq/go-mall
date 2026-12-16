@@ -5,6 +5,9 @@ import (
 	"testing"
 	"time"
 
+	kratosJWT "github.com/go-kratos/kratos/contrib/middleware/jwt/v3"
+	"github.com/go-kratos/kratos/v3/errors"
+	jwtv5 "github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -119,7 +122,7 @@ func newSvc(repo *stubOrderRepo) *service.OrderService {
 
 func TestOrderService_CreateOrder_validatesEmptyItems(t *testing.T) {
 	svc := newSvc(newStubRepo())
-	_, err := svc.CreateOrder(context.Background(), &v1.CreateOrderRequest{
+	_, err := svc.CreateOrder(orderCaller("u1"), &v1.CreateOrderRequest{
 		UserId: "u1", SessionId: "s1",
 	})
 	assert.Error(t, err)
@@ -127,7 +130,7 @@ func TestOrderService_CreateOrder_validatesEmptyItems(t *testing.T) {
 
 func TestOrderService_CreateOrder_persistsAndReturnsPending(t *testing.T) {
 	svc := newSvc(newStubRepo())
-	got, err := svc.CreateOrder(context.Background(), &v1.CreateOrderRequest{
+	got, err := svc.CreateOrder(orderCaller("u1"), &v1.CreateOrderRequest{
 		UserId:    "u1",
 		SessionId: "s1",
 		Currency:  "USD",
@@ -142,26 +145,26 @@ func TestOrderService_CreateOrder_persistsAndReturnsPending(t *testing.T) {
 
 func TestOrderService_GetOrder_invalidUUIDRejected(t *testing.T) {
 	svc := newSvc(newStubRepo())
-	_, err := svc.GetOrder(context.Background(), &v1.GetOrderRequest{Id: "not-a-uuid"})
+	_, err := svc.GetOrder(orderCaller("u1"), &v1.GetOrderRequest{Id: "not-a-uuid"})
 	assert.Error(t, err)
 }
 
 func TestOrderService_GetOrder_notFoundPropagates(t *testing.T) {
 	svc := newSvc(newStubRepo())
-	_, err := svc.GetOrder(context.Background(), &v1.GetOrderRequest{Id: uuid.NewString()})
+	_, err := svc.GetOrder(orderCaller("u1"), &v1.GetOrderRequest{Id: uuid.NewString()})
 	assert.Error(t, err)
 }
 
 func TestOrderService_UpdateOrderStatus_paidStatus(t *testing.T) {
 	repo := newStubRepo()
 	svc := newSvc(repo)
-	created, err := svc.CreateOrder(context.Background(), &v1.CreateOrderRequest{
+	created, err := svc.CreateOrder(orderCaller("u1"), &v1.CreateOrderRequest{
 		UserId: "u1", SessionId: "s1",
 		Items: []*v1.CreateOrderItem{{ProductId: "p1", PriceCents: 50, Quantity: 1}},
 	})
 	require.NoError(t, err)
 
-	got, err := svc.UpdateOrderStatus(context.Background(), &v1.UpdateOrderStatusRequest{
+	got, err := svc.UpdateOrderStatus(orderCaller("u1"), &v1.UpdateOrderStatusRequest{
 		Id:     created.Id,
 		Status: v1.OrderStatus_PAID,
 	})
@@ -172,13 +175,13 @@ func TestOrderService_UpdateOrderStatus_paidStatus(t *testing.T) {
 func TestOrderService_CancelOrder_pendingOrder(t *testing.T) {
 	repo := newStubRepo()
 	svc := newSvc(repo)
-	created, err := svc.CreateOrder(context.Background(), &v1.CreateOrderRequest{
+	created, err := svc.CreateOrder(orderCaller("u1"), &v1.CreateOrderRequest{
 		UserId: "u1", SessionId: "s1",
 		Items: []*v1.CreateOrderItem{{ProductId: "p1", PriceCents: 50, Quantity: 1}},
 	})
 	require.NoError(t, err)
 
-	got, err := svc.CancelOrder(context.Background(), &v1.CancelOrderRequest{Id: created.Id})
+	got, err := svc.CancelOrder(orderCaller("u1"), &v1.CancelOrderRequest{Id: created.Id})
 	require.NoError(t, err)
 	assert.Equal(t, v1.OrderStatus_CANCELLED, got.Status)
 }
@@ -186,14 +189,54 @@ func TestOrderService_CancelOrder_pendingOrder(t *testing.T) {
 func TestOrderService_ListOrders_returnsList(t *testing.T) {
 	repo := newStubRepo()
 	svc := newSvc(repo)
-	_, err := svc.CreateOrder(context.Background(), &v1.CreateOrderRequest{
+	_, err := svc.CreateOrder(orderCaller("u1"), &v1.CreateOrderRequest{
 		UserId: "u1", SessionId: "s1",
 		Items: []*v1.CreateOrderItem{{ProductId: "p1", PriceCents: 50, Quantity: 1}},
 	})
 	require.NoError(t, err)
 
-	got, err := svc.ListOrders(context.Background(), &v1.ListOrdersRequest{UserId: "u1", Page: 1, PageSize: 10})
+	got, err := svc.ListOrders(orderCaller("u1"), &v1.ListOrdersRequest{UserId: "u1", Page: 1, PageSize: 10})
 	require.NoError(t, err)
 	assert.Equal(t, int32(1), got.Total)
 	assert.Len(t, got.Orders, 1)
+}
+
+func orderCaller(subject string) context.Context {
+	return kratosJWT.NewContext(context.Background(), jwtv5.MapClaims{"sub": subject})
+}
+
+func TestOrderService_OrderOwnership_usesAuthenticatedSubject(t *testing.T) {
+	t.Parallel()
+
+	// Arrange
+	svc := newSvc(newStubRepo())
+	owner := orderCaller("owner")
+	other := orderCaller("other")
+	input := &v1.CreateOrderRequest{
+		UserId: "other", SessionId: "session", Currency: "USD",
+		Items: []*v1.CreateOrderItem{{Name: "Item", PriceCents: 100, Quantity: 1}},
+	}
+
+	// Act
+	created, err := svc.CreateOrder(owner, input)
+
+	// Assert
+	require.NoError(t, err)
+	require.Equal(t, "owner", created.GetUserId())
+	_, err = svc.GetOrder(other, &v1.GetOrderRequest{Id: created.GetId()})
+	require.Error(t, err)
+	assert.Equal(t, v1.ErrorReason_ORDER_NOT_FOUND.String(), errors.FromError(err).Reason)
+	_, err = svc.UpdateOrderStatus(other, &v1.UpdateOrderStatusRequest{Id: created.GetId(), Status: v1.OrderStatus_PAID})
+	require.Error(t, err)
+	assert.Equal(t, v1.ErrorReason_ORDER_NOT_FOUND.String(), errors.FromError(err).Reason)
+	_, err = svc.CancelOrder(other, &v1.CancelOrderRequest{Id: created.GetId()})
+	require.Error(t, err)
+	assert.Equal(t, v1.ErrorReason_ORDER_NOT_FOUND.String(), errors.FromError(err).Reason)
+	ownerList, err := svc.ListOrders(owner, &v1.ListOrdersRequest{})
+	require.NoError(t, err)
+	require.Len(t, ownerList.GetOrders(), 1)
+	assert.Equal(t, v1.OrderStatus_PENDING, ownerList.GetOrders()[0].GetStatus())
+	otherList, err := svc.ListOrders(other, &v1.ListOrdersRequest{UserId: "owner"})
+	require.NoError(t, err)
+	assert.Empty(t, otherList.GetOrders())
 }

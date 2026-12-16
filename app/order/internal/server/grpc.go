@@ -10,12 +10,14 @@ import (
 
 	"github.com/go-kratos/kratos/v3/middleware/recovery"
 	"github.com/go-kratos/kratos/v3/transport/grpc"
+	jwtv5 "github.com/golang-jwt/jwt/v5"
 )
 
-func NewGRPCServer(c *conf.Server, order *service.OrderService, logger *slog.Logger) *grpc.Server {
+func NewGRPCServer(c *conf.Server, key jwtv5.Keyfunc, order *service.OrderService, logger *slog.Logger) *grpc.Server {
 	var opts = []grpc.ServerOption{
 		grpc.Middleware(
 			recovery.Recovery(),
+			orderJWT(key),
 			pkgserver.ProtoValidation(),
 		),
 	}

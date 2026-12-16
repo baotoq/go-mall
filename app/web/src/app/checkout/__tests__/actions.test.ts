@@ -30,7 +30,10 @@ describe("placeOrder", () => {
   });
 
   it("uses items from the cart service and the ID from the session", async () => {
-    auth.mockResolvedValue({ user: { id: receipt.userId } });
+    auth.mockResolvedValue({
+      user: { id: receipt.userId },
+      access_token: "token",
+    });
     getCart.mockResolvedValue({
       items: [
         {
@@ -48,6 +51,7 @@ describe("placeOrder", () => {
 
     expect(await placeOrder(cartId)).toEqual({ orderId: receipt.id });
     const [, options] = fetchOrder.mock.calls[0];
+    expect(options.headers.Authorization).toBe("Bearer token");
     expect(JSON.parse(options.body)).toMatchObject({
       user_id: receipt.userId,
       session_id: cartId,
@@ -63,8 +67,12 @@ describe("getOrderReceipt", () => {
       vi.fn().mockImplementation(() => Response.json(receipt)),
     );
 
-    expect(await getOrderReceipt(receipt.id, "another-customer")).toBeNull();
-    expect(await getOrderReceipt(receipt.id, receipt.userId)).toMatchObject({
+    expect(
+      await getOrderReceipt(receipt.id, "another-customer", "token"),
+    ).toBeNull();
+    expect(
+      await getOrderReceipt(receipt.id, receipt.userId, "token"),
+    ).toMatchObject({
       id: receipt.id,
       totalCents: 9999,
     });

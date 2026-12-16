@@ -153,7 +153,7 @@ Go services do not call each other directly.
 
 ### Authentication
 
-Catalog read endpoints are public. Write endpoints require a JWT validated against Keycloak (`KEYCLOAK_JWKS_URL` injected via Dapr secret store at startup).
+Catalog read endpoints are public. Catalog writes and all Order RPCs require a Keycloak JWT. Order uses its subject to scope access to the customer’s orders and checkouts. The Dapr secret store supplies `KEYCLOAK_JWKS_URL`, with `ORDER_KEYCLOAK_JWKS_URL` taking precedence for Order.
 
 ### Dapr
 
