@@ -143,30 +143,24 @@ func (uc *OrderUsecase) CreateForCheckout(ctx context.Context, in CheckoutInput)
 		}
 	}
 
-	if in.Currency == "" {
-		in.Currency = "USD"
-	}
 	items := make([]OrderItem, len(in.Items))
-	var total int64
 	for i, it := range in.Items {
-		sub := it.PriceCents * int64(it.Quantity)
 		items[i] = OrderItem{
-			ProductID:     it.ProductID,
-			PriceCents:    it.PriceCents,
-			Quantity:      it.Quantity,
-			Currency:      in.Currency,
-			SubtotalCents: sub,
+			ProductID:  it.ProductID,
+			PriceCents: it.PriceCents,
+			Quantity:   it.Quantity,
 		}
-		total += sub
 	}
 	o := &Order{
 		UserID:             in.UserID,
 		SessionID:          in.SessionID,
 		Items:              items,
 		Currency:           in.Currency,
-		TotalCents:         total,
 		Status:             "PENDING",
 		WorkflowInstanceID: in.IdempotencyKey,
+	}
+	if err := o.calculateTotals(); err != nil {
+		return "", err
 	}
 	created, err := uc.repo.CreateWithEvent(ctx, o, func(ctx context.Context, tx TxExecer, ord *Order) error {
 		_, err := uc.ob.Publish(ctx, tx, TopicOrderCreated, OrderCreatedEvent{

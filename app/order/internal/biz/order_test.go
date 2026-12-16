@@ -2,6 +2,7 @@ package biz_test
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -18,6 +19,27 @@ type stubOrderRepo struct {
 
 func newStubOrderRepo() *stubOrderRepo {
 	return &stubOrderRepo{orders: make(map[uuid.UUID]*biz.Order)}
+}
+
+func TestOrderUsecase_CreateRejectsOverflow(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		items []biz.OrderItem
+	}{
+		{"subtotal overflow", []biz.OrderItem{{PriceCents: math.MaxInt64, Quantity: 2}}},
+		{"total overflow", []biz.OrderItem{{PriceCents: math.MaxInt64, Quantity: 1}, {PriceCents: 1, Quantity: 1}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := newStubOrderRepo()
+			outbox := &recordingOutbox{}
+			uc := biz.NewOrderUsecase(repo, outbox)
+			_, err := uc.Create(t.Context(), &biz.Order{Items: tc.items})
+			require.ErrorContains(t, err, "order total is too large")
+			require.Empty(t, repo.orders)
+			require.Empty(t, outbox.publishCalls)
+		})
+	}
 }
 
 func (r *stubOrderRepo) Create(_ context.Context, o *biz.Order) (*biz.Order, error) {

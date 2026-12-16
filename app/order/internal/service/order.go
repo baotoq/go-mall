@@ -35,11 +35,11 @@ func (s *OrderService) CreateOrder(ctx context.Context, req *v1.CreateOrderReque
 	items := make([]biz.OrderItem, 0, len(req.Items))
 	for _, it := range req.Items {
 		items = append(items, biz.OrderItem{
-			ProductID:  it.ProductId,
-			Name:       it.Name,
-			PriceCents: it.PriceCents,
-			ImageURL:   it.ImageUrl,
-			Quantity:   it.Quantity,
+			ProductID:  it.GetProductId(),
+			Name:       it.GetName(),
+			PriceCents: it.GetPriceCents(),
+			ImageURL:   it.GetImageUrl(),
+			Quantity:   it.GetQuantity(),
 		})
 	}
 	o := &biz.Order{

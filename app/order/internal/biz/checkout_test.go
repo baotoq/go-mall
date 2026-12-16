@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"testing"
 	"time"
 
@@ -56,6 +57,15 @@ func checkoutInput(key, userID string) biz.CheckoutInput {
 		Items:          []biz.CheckoutItem{{ProductID: "p1", Quantity: 1, PriceCents: 100}},
 		TotalCents:     100,
 	}
+}
+
+func TestCheckoutSchedule_RejectsOverflowBeforeScheduling(t *testing.T) {
+	t.Parallel()
+	uc := biz.NewCheckoutUsecase(nil, nil, defaultSagaCfg(), noopLogger())
+	in := checkoutInput("new-key", "user")
+	in.Items = []biz.CheckoutItem{{PriceCents: math.MaxInt64, Quantity: 2}}
+	_, _, err := uc.Schedule(t.Context(), in)
+	require.ErrorContains(t, err, "order total is too large")
 }
 
 // TestCheckout_DuplicateSameUser verifies that a second Schedule call with the

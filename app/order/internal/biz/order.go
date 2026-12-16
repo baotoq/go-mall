@@ -6,6 +6,7 @@ import (
 	"time"
 
 	orderv1 "gomall/api/order/v1"
+	"gomall/pkg/money"
 
 	"github.com/go-kratos/kratos/v3/errors"
 	"github.com/google/uuid"
@@ -93,19 +94,9 @@ func (uc *OrderUsecase) Create(ctx context.Context, o *Order) (*Order, error) {
 	if len(o.Items) == 0 {
 		return nil, ErrOrderEmptyItems
 	}
-	if o.Currency == "" {
-		o.Currency = "USD"
+	if err := o.calculateTotals(); err != nil {
+		return nil, err
 	}
-	var total int64
-	for i := range o.Items {
-		sub := o.Items[i].PriceCents * int64(o.Items[i].Quantity)
-		o.Items[i].SubtotalCents = sub
-		if o.Items[i].Currency == "" {
-			o.Items[i].Currency = o.Currency
-		}
-		total += sub
-	}
-	o.TotalCents = total
 	o.Status = "PENDING"
 	return uc.repo.CreateWithEvent(ctx, o, func(ctx context.Context, tx TxExecer, created *Order) error {
 		_, err := uc.ob.Publish(ctx, tx, TopicOrderCreated, OrderCreatedEvent{
@@ -116,6 +107,46 @@ func (uc *OrderUsecase) Create(ctx context.Context, o *Order) (*Order, error) {
 		})
 		return err
 	})
+}
+
+func (o *Order) calculateTotals() error {
+	if o.Currency == "" {
+		o.Currency = "USD"
+	}
+	total := money.Zero(o.Currency)
+	for i := range o.Items {
+		item := &o.Items[i]
+		subtotal, next, err := addItemTotal(total, item.PriceCents, item.Quantity)
+		if err != nil {
+			return err
+		}
+		item.SubtotalCents = subtotal.Cents
+		if item.Currency == "" {
+			item.Currency = o.Currency
+		}
+		total = next
+	}
+	o.TotalCents = total.Cents
+	return nil
+}
+
+func addItemTotal(total money.Money, priceCents int64, quantity int32) (money.Money, money.Money, error) {
+	reason := orderv1.ErrorReason_INVALID_ARGUMENT.String()
+	if quantity <= 0 {
+		return money.Money{}, money.Money{}, errors.BadRequest(reason, "item quantity must be greater than zero")
+	}
+	if priceCents < 0 {
+		return money.Money{}, money.Money{}, errors.BadRequest(reason, "item price must be non-negative")
+	}
+	subtotal, err := money.New(priceCents, total.Currency).Mul(int64(quantity))
+	if err == nil {
+		var next money.Money
+		next, err = total.Add(subtotal)
+		if err == nil {
+			return subtotal, next, nil
+		}
+	}
+	return money.Money{}, money.Money{}, errors.BadRequest(reason, "order total is too large").WithCause(err)
 }
 
 func (uc *OrderUsecase) GetByID(ctx context.Context, id uuid.UUID) (*Order, error) {

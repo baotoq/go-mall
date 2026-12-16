@@ -29,15 +29,13 @@ func (s *OrderService) Checkout(ctx context.Context, req *v1.CheckoutRequest) (*
 	}
 
 	items := make([]biz.CheckoutItem, 0, len(req.Items))
-	var total int64
 	for _, it := range req.Items {
-		if it.Quantity <= 0 {
+		if it.GetQuantity() <= 0 {
 			return nil, kerrors.BadRequest(v1.ErrorReason_INVALID_ARGUMENT.String(), "item quantity must be > 0")
 		}
 		if it.PriceCents <= 0 {
 			return nil, kerrors.BadRequest(v1.ErrorReason_INVALID_ARGUMENT.String(), "item price_cents must be > 0")
 		}
-		total += int64(it.Quantity) * it.PriceCents
 		items = append(items, biz.CheckoutItem{
 			ProductID:  it.ProductId,
 			Quantity:   it.Quantity,
@@ -51,7 +49,6 @@ func (s *OrderService) Checkout(ctx context.Context, req *v1.CheckoutRequest) (*
 		SessionID:      req.SessionId,
 		Currency:       req.Currency,
 		Items:          items,
-		TotalCents:     total,
 	})
 	if err != nil {
 		if errors.Is(err, biz.ErrCheckoutDuplicateKey) {

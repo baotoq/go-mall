@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"strings"
 
+	"gomall/pkg/money"
+
 	workflowapi "github.com/dapr/durabletask-go/api"
 	"github.com/dapr/durabletask-go/api/protos"
 	"github.com/dapr/durabletask-go/workflow"
@@ -110,6 +112,19 @@ func (uc *CheckoutUsecase) Schedule(ctx context.Context, in CheckoutInput) (chec
 	if uc.cfg.MaxPaymentAttempts <= 0 {
 		return "", "", ErrInvalidSagaConfig
 	}
+
+	if len(in.Items) == 0 {
+		return "", "", ErrOrderEmptyItems
+	}
+	total := money.Zero(in.Currency)
+	for _, item := range in.Items {
+		_, next, err := addItemTotal(total, item.PriceCents, item.Quantity)
+		if err != nil {
+			return "", "", err
+		}
+		total = next
+	}
+	in.TotalCents = total.Cents
 
 	// 2. Schedule the workflow.
 	id, schedErr := uc.wfc.ScheduleWorkflow(ctx, "OrderSaga",

@@ -7,6 +7,7 @@
 package v1
 
 import (
+	_ "buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -944,7 +945,7 @@ var File_order_v1_order_proto protoreflect.FileDescriptor
 
 const file_order_v1_order_proto_rawDesc = "" +
 	"\n" +
-	"\x14order/v1/order.proto\x12\border.v1\x1a\x1cgoogle/api/annotations.proto\"\xdb\x01\n" +
+	"\x14order/v1/order.proto\x12\border.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\"\xdb\x01\n" +
 	"\tOrderItem\x12\x1d\n" +
 	"\n" +
 	"product_id\x18\x01 \x01(\tR\tproductId\x12\x12\n" +
@@ -971,20 +972,20 @@ const file_order_v1_order_proto_rawDesc = "" +
 	"created_at\x18\t \x01(\tR\tcreatedAt\x12\x1d\n" +
 	"\n" +
 	"updated_at\x18\n" +
-	" \x01(\tR\tupdatedAt\"\x9e\x01\n" +
+	" \x01(\tR\tupdatedAt\"\xb0\x01\n" +
 	"\x0fCreateOrderItem\x12\x1d\n" +
 	"\n" +
 	"product_id\x18\x01 \x01(\tR\tproductId\x12\x12\n" +
-	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1f\n" +
-	"\vprice_cents\x18\x03 \x01(\x03R\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12(\n" +
+	"\vprice_cents\x18\x03 \x01(\x03B\a\xbaH\x04\"\x02(\x00R\n" +
 	"priceCents\x12\x1b\n" +
-	"\timage_url\x18\x04 \x01(\tR\bimageUrl\x12\x1a\n" +
-	"\bquantity\x18\x05 \x01(\x05R\bquantity\"\x99\x01\n" +
-	"\x12CreateOrderRequest\x12\x17\n" +
-	"\auser_id\x18\x01 \x01(\tR\x06userId\x12\x1d\n" +
+	"\timage_url\x18\x04 \x01(\tR\bimageUrl\x12#\n" +
+	"\bquantity\x18\x05 \x01(\x05B\a\xbaH\x04\x1a\x02 \x00R\bquantity\"\xb5\x01\n" +
+	"\x12CreateOrderRequest\x12 \n" +
+	"\auser_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x06userId\x12&\n" +
 	"\n" +
-	"session_id\x18\x02 \x01(\tR\tsessionId\x12/\n" +
-	"\x05items\x18\x03 \x03(\v2\x19.order.v1.CreateOrderItemR\x05items\x12\x1a\n" +
+	"session_id\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\tsessionId\x129\n" +
+	"\x05items\x18\x03 \x03(\v2\x19.order.v1.CreateOrderItemB\b\xbaH\x05\x92\x01\x02\b\x01R\x05items\x12\x1a\n" +
 	"\bcurrency\x18\x04 \x01(\tR\bcurrency\"!\n" +
 	"\x0fGetOrderRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"\x8c\x01\n" +

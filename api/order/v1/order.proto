@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package order.v1;
 
+import "buf/validate/validate.proto";
 import "google/api/annotations.proto";
 
 option go_package = "gomall/api/order/v1;v1";
@@ -79,15 +80,15 @@ message Order {
 message CreateOrderItem {
   string product_id = 1;
   string name = 2;
-  int64 price_cents = 3;
+  int64 price_cents = 3 [(buf.validate.field).int64.gte = 0];
   string image_url = 4;
-  int32 quantity = 5;
+  int32 quantity = 5 [(buf.validate.field).int32.gt = 0];
 }
 
 message CreateOrderRequest {
-  string user_id = 1;
-  string session_id = 2;
-  repeated CreateOrderItem items = 3;
+  string user_id = 1 [(buf.validate.field).string.min_len = 1];
+  string session_id = 2 [(buf.validate.field).string.min_len = 1];
+  repeated CreateOrderItem items = 3 [(buf.validate.field).repeated.min_items = 1];
   string currency = 4;
 }
 

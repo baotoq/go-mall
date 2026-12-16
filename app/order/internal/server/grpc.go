@@ -1,10 +1,12 @@
 package server
 
 import (
+	"log/slog"
+
 	v1 "gomall/api/order/v1"
 	"gomall/app/order/internal/conf"
 	"gomall/app/order/internal/service"
-	"log/slog"
+	pkgserver "gomall/pkg/server"
 
 	"github.com/go-kratos/kratos/v3/middleware/recovery"
 	"github.com/go-kratos/kratos/v3/transport/grpc"
@@ -14,6 +16,7 @@ func NewGRPCServer(c *conf.Server, order *service.OrderService, logger *slog.Log
 	var opts = []grpc.ServerOption{
 		grpc.Middleware(
 			recovery.Recovery(),
+			pkgserver.ProtoValidation(),
 		),
 	}
 	if c.Grpc.Network != "" {

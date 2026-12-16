@@ -3,6 +3,7 @@ package biz_test
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -83,6 +84,22 @@ func TestCreateForCheckout_emptyItemsRejected(t *testing.T) {
 
 	// Assert
 	assert.ErrorIs(t, err, biz.ErrOrderEmptyItems)
+}
+
+func TestCreateForCheckout_rejectsOverflowBeforePersistence(t *testing.T) {
+	t.Parallel()
+	repo := newStubOrderRepo()
+	outbox := &recordingOutbox{}
+	uc := biz.NewOrderUsecase(repo, outbox)
+	in := checkoutInput("new-key", "user")
+	in.Items = []biz.CheckoutItem{
+		{PriceCents: math.MaxInt64, Quantity: 1},
+		{PriceCents: 1, Quantity: 1},
+	}
+	_, err := uc.CreateForCheckout(t.Context(), in)
+	require.ErrorContains(t, err, "order total is too large")
+	require.Empty(t, repo.orders)
+	require.Empty(t, outbox.publishCalls)
 }
 
 // --- PublishPaymentRequested ---

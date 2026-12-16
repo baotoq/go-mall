@@ -1,12 +1,13 @@
 package server
 
 import (
+	"log/slog"
+
 	v1 "gomall/api/order/v1"
 	"gomall/app/order/internal/conf"
 	"gomall/app/order/internal/service"
 	pkgdapr "gomall/pkg/dapr"
 	pkgserver "gomall/pkg/server"
-	"log/slog"
 
 	"github.com/go-kratos/kratos/v3/middleware/recovery"
 	"github.com/go-kratos/kratos/v3/transport/http"
@@ -16,6 +17,7 @@ func NewHTTPServer(c *conf.Server, order *service.OrderService, sub *OrderSubscr
 	var opts = []http.ServerOption{
 		http.Middleware(
 			recovery.Recovery(),
+			pkgserver.ProtoValidation(),
 		),
 	}
 	if c.Http.Network != "" {

@@ -36,7 +36,7 @@ type CheckoutItem struct {
 
 // CheckoutResult is the workflow output for the OrderSaga.
 type CheckoutResult struct {
-	State     string `json:"state"`      // RUNNING|COMPLETED|FAILED|FAILED_AFTER_PIVOT
+	State     string `json:"state"` // RUNNING|COMPLETED|FAILED|FAILED_AFTER_PIVOT
 	OrderID   string `json:"order_id"`
 	PaymentID string `json:"payment_id"`
 	Reason    string `json:"reason"`
