@@ -2,13 +2,14 @@ import { randomUUID } from "node:crypto";
 import { type APIRequestContext, expect, type Page } from "@playwright/test";
 import { PROTOBUF_JSON } from "../src/lib/kratos";
 
-export const webURL = process.env.GOMALL_E2E_WEB_URL ?? "http://localhost:3000";
-export const catalogURL =
-  process.env.GOMALL_E2E_CATALOG_URL ?? "http://localhost:8001";
-export const cartURL =
-  process.env.GOMALL_E2E_CART_URL ?? "http://localhost:8002";
-export const orderURL =
-  process.env.GOMALL_E2E_ORDER_URL ?? "http://localhost:8004";
+export function localURL(port: number) {
+  return `http://localhost:${port + Number(process.env.GOMALL_E2E_PORT_OFFSET ?? 0)}`;
+}
+
+export const webURL = process.env.GOMALL_E2E_WEB_URL ?? localURL(3000);
+export const catalogURL = process.env.GOMALL_E2E_CATALOG_URL ?? localURL(8001);
+export const cartURL = process.env.GOMALL_E2E_CART_URL ?? localURL(8002);
+export const orderURL = process.env.GOMALL_E2E_ORDER_URL ?? localURL(8004);
 
 export async function headphones(request: APIRequestContext) {
   const response = await request.get(`${catalogURL}/v1/products`, {

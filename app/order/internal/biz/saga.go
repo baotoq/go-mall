@@ -82,6 +82,7 @@ type markPaidInput struct {
 type PaymentRequestedInput struct {
 	WorkflowID string
 	OrderID    string
+	UserID     string
 	Amount     int64
 	Currency   string
 	Attempt    int32
@@ -120,6 +121,7 @@ func NewOrderSagaWorkflow(cfg SagaConfig) workflow.Workflow {
 				workflow.WithActivityInput(PaymentRequestedInput{
 					WorkflowID: workflowID,
 					OrderID:    orderID,
+					UserID:     in.UserID,
 					Amount:     in.TotalCents,
 					Currency:   in.Currency,
 					Attempt:    int32(attempt),

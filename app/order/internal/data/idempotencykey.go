@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"gomall/app/order/internal/biz"
+	"gomall/app/order/internal/data/ent"
 	entidempotency "gomall/app/order/internal/data/ent/idempotencykey"
 )
 
@@ -24,7 +25,7 @@ func (r *idempotencyKeyRepo) Get(ctx context.Context, key string) (biz.StoredChe
 		Where(entidempotency.Key(key)).
 		Only(ctx)
 	if err != nil {
-		if isEntNotFound(err) {
+		if ent.IsNotFound(err) {
 			return biz.StoredCheckout{}, false, nil
 		}
 		return biz.StoredCheckout{}, false, err
@@ -48,27 +49,8 @@ func (r *idempotencyKeyRepo) Put(ctx context.Context, key string, sc biz.StoredC
 		SetResponseJSON(string(b)).
 		SetUserID(sc.UserID).
 		Exec(ctx)
-	if err != nil && !isEntConstraintError(err) {
+	if err != nil && !ent.IsConstraintError(err) {
 		return err
 	}
 	return nil
-}
-
-// isEntNotFound returns true if err is an ent not-found error.
-func isEntNotFound(err error) bool {
-	type notFounder interface{ IsNotFound() bool }
-	if nf, ok := err.(notFounder); ok {
-		return nf.IsNotFound()
-	}
-	return false
-}
-
-// isEntConstraintError returns true for unique-constraint violations, which
-// mean the key already exists (idempotent: OK).
-func isEntConstraintError(err error) bool {
-	type constraintErr interface{ IsConstraintError() bool }
-	if ce, ok := err.(constraintErr); ok {
-		return ce.IsConstraintError()
-	}
-	return false
 }

@@ -8,6 +8,7 @@ import (
 	v1 "gomall/api/order/v1"
 	"gomall/app/order/internal/biz"
 
+	workflowapi "github.com/dapr/durabletask-go/api"
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -86,6 +87,9 @@ func (s *OrderService) GetCheckoutStatus(ctx context.Context, req *v1.GetCheckou
 
 // isNotFound returns true when err is or wraps a gRPC NotFound status.
 func isNotFound(err error) bool {
+	if errors.Is(err, workflowapi.ErrInstanceNotFound) {
+		return true
+	}
 	if err == nil {
 		return false
 	}

@@ -1,0 +1,126 @@
+import { spawn } from "node:child_process";
+import {
+  copyFile,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { connect } from "node:net";
+import { dirname, join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { orderProxy } from "./order-proxy.mjs";
+
+const deploy = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../deploy",
+);
+const original = join(deploy, "aspire");
+const temporary = await mkdtemp(join(deploy, ".e2e-"));
+const offset = Number(process.env.GOMALL_E2E_PORT_OFFSET ?? 0);
+const apphost = join(temporary, "apphost.go");
+
+let proxy;
+try {
+  if (process.env.GOMALL_E2E_PROFILE === "recovery") {
+    proxy = await orderProxy(
+      8004 + offset,
+      join(temporary, "drop-order-response"),
+    );
+  }
+  const config = JSON.parse(
+    await readFile(join(original, "aspire.config.json"), "utf8"),
+  );
+  const http = config.profiles.http;
+  const shift = (url) =>
+    url.replace(/:(\d+)$/, (_, port) => `:${Number(port) + offset}`);
+  http.applicationUrl = shift(http.applicationUrl);
+  for (const [key, value] of Object.entries(http.environmentVariables)) {
+    http.environmentVariables[key] = shift(value);
+  }
+  await Promise.all([
+    copyFile(join(original, "apphost.go"), apphost),
+    copyFile(join(original, "go.mod"), join(temporary, "go.mod")),
+    symlink(join(original, "dapr"), join(temporary, "dapr"), "dir"),
+    writeFile(join(temporary, "aspire.config.json"), JSON.stringify(config)),
+  ]);
+  if (process.env.GOMALL_E2E_CONTROL_FILE) {
+    await writeFile(process.env.GOMALL_E2E_CONTROL_FILE, apphost, {
+      mode: 0o600,
+    });
+  }
+
+  const cli = process.env.ASPIRE || "aspire";
+  const aspire = spawn(
+    cli,
+    ["run", "--apphost", apphost, "--non-interactive", "--nologo"],
+    {
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        GOMALL_E2E_OWNED_STACK: "1",
+        GOMALL_E2E_ORDER_PROXY_URL: proxy?.url ?? "",
+      },
+    },
+  );
+  let stopping = false;
+  const stop = () => {
+    if (stopping) return;
+    stopping = true;
+    aspire.kill("SIGINT");
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  process.exitCode = await new Promise((done, reject) => {
+    aspire.once("error", reject);
+    aspire.once("exit", (code) => done(code ?? 1));
+  });
+  if (stopping) await waitForPortsToClose();
+} finally {
+  proxy?.close();
+  await rm(temporary, { recursive: true, force: true });
+  if (process.env.GOMALL_E2E_CONTROL_FILE) {
+    await rm(process.env.GOMALL_E2E_CONTROL_FILE, { force: true });
+  }
+}
+
+// Aspire can exit before DCP has released its proxies and child processes.
+async function waitForPortsToClose() {
+  const ports = [
+    3000, 5050, 5432, 6379, 8001, 8002, 8003, 8004, 8080, 9001, 9002, 9003,
+    9004, 13501, 13502, 13503, 13504, 15001, 15002, 15003, 15004, 15005, 15006,
+    15016, 19129, 20115,
+  ].map((port) => port + offset);
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline) {
+    const open = await Promise.all(ports.map(portOpen));
+    if (open.every((listening) => !listening)) return;
+    await delay(300);
+  }
+  const open = (await Promise.all(ports.map(portOpen))).flatMap(
+    (listening, i) => (listening ? [ports[i]] : []),
+  );
+  if (open.length) {
+    process.exitCode = 1;
+    console.error(
+      `Aspire ports still listening after shutdown: ${open.join(", ")}`,
+    );
+  }
+}
+
+function portOpen(port) {
+  return new Promise((resolve) => {
+    const socket = connect(port, "127.0.0.1");
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once("error", () => resolve(false));
+    socket.setTimeout(400, () => {
+      socket.destroy();
+      resolve(true);
+    });
+  });
+}

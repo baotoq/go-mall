@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { headphones } from "./fixtures";
 
@@ -11,6 +12,14 @@ test.describe("Products page", () => {
     await page.goto("/products");
     await page.getByRole("link", { name: "Electronics" }).click();
     await expect(page.getByText("4 products")).toBeVisible();
+  });
+
+  test("shows zero products for an empty category filter", async ({ page }) => {
+    await page.goto(`/products?category=${randomUUID()}`);
+    await expect(page.getByText("0 products", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "All Products" }),
+    ).toBeVisible();
   });
 
   test("category sidebar links work", async ({ page }) => {

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 
+	workflowapi "github.com/dapr/durabletask-go/api"
 	"github.com/dapr/durabletask-go/api/protos"
 	"github.com/dapr/durabletask-go/workflow"
 	"google.golang.org/grpc/codes"
@@ -165,7 +166,7 @@ func (uc *CheckoutUsecase) fetchExisting(ctx context.Context, idemKey string) (c
 		res, statusErr := uc.Status(ctx, checkoutID)
 		if statusErr != nil {
 			// Workflow not found (purged) → key is stale; client must use a new key.
-			if st, ok := status.FromError(unwrapAll(statusErr)); ok && st.Code() == codes.NotFound {
+			if errors.Is(statusErr, workflowapi.ErrInstanceNotFound) || status.Code(statusErr) == codes.NotFound {
 				return "", "", ErrCheckoutDuplicateKey
 			}
 			// Transient error — best-effort: return empty order_id without failing.

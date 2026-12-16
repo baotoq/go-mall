@@ -128,12 +128,16 @@ func (s *PaymentService) GetPayment(ctx context.Context, req *v1.GetPaymentReque
 
 func (s *PaymentService) ListPayments(ctx context.Context, req *v1.ListPaymentsRequest) (*v1.ListPaymentsResponse, error) {
 	// Callers may only list their own payments.
-	if caller := callerID(ctx); caller != "" && req.UserId != "" && caller != req.UserId {
-		return nil, errors.Forbidden("FORBIDDEN", "forbidden")
+	userID := req.UserId
+	if caller := callerID(ctx); caller != "" {
+		if userID != "" && caller != userID {
+			return nil, errors.Forbidden("FORBIDDEN", "forbidden")
+		}
+		userID = caller
 	}
 	page := int(req.Page)
 	pageSize := int(req.PageSize)
-	payments, total, err := s.uc.ListPayments(ctx, req.UserId, req.OrderId, page, pageSize)
+	payments, total, err := s.uc.ListPayments(ctx, userID, req.OrderId, page, pageSize)
 	if err != nil {
 		return nil, err
 	}

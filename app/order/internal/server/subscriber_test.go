@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"testing"
 
+	workflowapi "github.com/dapr/durabletask-go/api"
 	"github.com/dapr/durabletask-go/workflow"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -38,8 +39,9 @@ func (f *fakeDLQ) Insert(_ context.Context, topic string, payload []byte, workfl
 
 // fakeWFC satisfies raiseEventer, recording calls and returning a configured error.
 type fakeWFC struct {
-	err   error
-	calls []fakeRaiseCall
+	err       error
+	lookupErr error
+	calls     []fakeRaiseCall
 }
 
 type fakeRaiseCall struct {
@@ -50,6 +52,10 @@ type fakeRaiseCall struct {
 func (f *fakeWFC) RaiseEvent(_ context.Context, id, eventName string, _ ...workflow.RaiseEventOptions) error {
 	f.calls = append(f.calls, fakeRaiseCall{instanceID: id, eventName: eventName})
 	return f.err
+}
+
+func (f *fakeWFC) FetchWorkflowMetadata(_ context.Context, _ string, _ ...workflow.FetchWorkflowMetadataOptions) (*workflow.WorkflowMetadata, error) {
+	return nil, f.lookupErr
 }
 
 // newTestSubscriber builds an OrderSubscriber with nil wfc (usable only for
@@ -229,6 +235,32 @@ func TestOrderSubscriber_TransientError_NACK(t *testing.T) {
 	// Assert: NACK (non-nil error), no DLQ
 	assert.Error(t, err, "transient error must NACK")
 	assert.Empty(t, dlq.calls)
+}
+
+func TestOrderSubscriber_UnknownRaiseErrorChecksWorkflowMetadata(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		lookupErr error
+		wantDLQ   bool
+	}{
+		{"purged instance", workflowapi.ErrInstanceNotFound, true},
+		{"metadata unavailable", status.Error(codes.Unavailable, "unavailable"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dlq := &fakeDLQ{}
+			s := newTestSubscriberWithWFC(&fakeWFC{
+				err: status.Error(codes.Unknown, "unable to raise event"), lookupErr: tc.lookupErr,
+			}, dlq)
+			err := s.handlePaymentCompleted(t.Context(), paymentResultEvent{WorkflowInstanceID: "wf-1", Attempt: 1})
+			if tc.wantDLQ {
+				require.NoError(t, err)
+				require.Len(t, dlq.calls, 1)
+			} else {
+				require.Error(t, err)
+				require.Empty(t, dlq.calls)
+			}
+		})
+	}
 }
 
 // --- compile-time interface checks ---

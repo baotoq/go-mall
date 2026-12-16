@@ -161,3 +161,18 @@ help:
 	{ lastLine = $$0 }' $(MAKEFILE_LIST)
 
 .DEFAULT_GOAL := help
+
+.PHONY: test-e2e test-e2e-smoke test-e2e-full
+# run storefront, HTTP, and gRPC E2E tests on Aspire
+test-e2e:
+	ASPIRE="$(ASPIRE)" npm --prefix app/web run test:e2e
+
+# run the purchase and API smoke cases on Aspire
+test-e2e-smoke:
+	ASPIRE="$(ASPIRE)" GOMALL_E2E_PROFILE=default npm --prefix app/web run test:e2e -- --grep @smoke
+
+# run the default, saga, and recovery E2E profiles sequentially
+test-e2e-full:
+	ASPIRE="$(ASPIRE)" GOMALL_E2E_PROFILE=default npm --prefix app/web run test:e2e
+	ASPIRE="$(ASPIRE)" GOMALL_E2E_PROFILE=saga npm --prefix app/web run test:e2e
+	ASPIRE="$(ASPIRE)" GOMALL_E2E_PROFILE=recovery npm --prefix app/web run test:e2e

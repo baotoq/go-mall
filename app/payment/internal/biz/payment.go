@@ -73,8 +73,7 @@ type failedPayload struct {
 type PaymentRepo interface {
 	Create(ctx context.Context, p *Payment) (*Payment, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*Payment, error)
-	ListByUser(ctx context.Context, userID string, page, pageSize int) ([]*Payment, int, error)
-	ListByOrder(ctx context.Context, orderID string) ([]*Payment, error)
+	List(ctx context.Context, userID, orderID string, page, pageSize int) ([]*Payment, int, error)
 	UpdateStatus(ctx context.Context, id uuid.UUID, status string) (*Payment, error)
 	GetByWorkflowAndAttempt(ctx context.Context, workflowInstanceID string, attempt int32) (*Payment, error)
 	UpdateStatusInTx(ctx context.Context, id uuid.UUID, status string, emit func(ctx context.Context, tx TxExecer, p *Payment) error) (*Payment, error)
@@ -116,11 +115,7 @@ func (uc *PaymentUsecase) GetByID(ctx context.Context, id uuid.UUID) (*Payment, 
 }
 
 func (uc *PaymentUsecase) ListPayments(ctx context.Context, userID, orderID string, page, pageSize int) ([]*Payment, int, error) {
-	if orderID != "" {
-		payments, err := uc.repo.ListByOrder(ctx, orderID)
-		return payments, len(payments), err
-	}
-	return uc.repo.ListByUser(ctx, userID, page, pageSize)
+	return uc.repo.List(ctx, userID, orderID, page, pageSize)
 }
 
 func (uc *PaymentUsecase) GetByWorkflowAndAttempt(ctx context.Context, workflowInstanceID string, attempt int32) (*Payment, error) {

@@ -1,6 +1,90 @@
-import { catalogURL } from "./fixtures";
+import { execFile } from "node:child_process";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { promisify } from "node:util";
+import { expect } from "@playwright/test";
+import { keycloakURL, paymentURL } from "./api";
+import { cartURL, catalogURL, orderURL } from "./fixtures";
+
+async function captureAspireLogs() {
+  const control = process.env.GOMALL_E2E_CONTROL_FILE;
+  if (
+    !process.env.CI ||
+    !control ||
+    process.env.GOMALL_E2E_USE_RUNNING_STACK === "1"
+  )
+    return;
+  const apphost = await readFile(control, "utf8");
+  const output = resolve(
+    "test-results",
+    process.env.GOMALL_E2E_PROFILE || "default",
+    "aspire",
+  );
+  await mkdir(output, { recursive: true });
+  const run = promisify(execFile);
+  await Promise.allSettled(
+    [
+      "web",
+      "catalog",
+      "cart",
+      "payment",
+      "order",
+      "order-dapr",
+      "payment-dapr",
+    ].map(async (resource) => {
+      const { stdout, stderr } = await run(
+        process.env.ASPIRE || "aspire",
+        ["logs", resource, "--apphost", apphost, "--non-interactive"],
+        { timeout: 8_000, maxBuffer: 2_000_000 },
+      );
+      const sanitized = (stdout + stderr)
+        .replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, "[REDACTED]")
+        .replace(/([?&]t=)[a-z0-9]+/gi, "$1[REDACTED]")
+        .replace(
+          /((?:X-Internal-Token|Authorization|client_secret)\s*[:=]\s*)[^\r\n]+/gi,
+          "$1[REDACTED]",
+        );
+      await writeFile(resolve(output, `${resource}.log`), sanitized);
+    }),
+  );
+}
 
 export default async function globalSetup() {
+  const endpoints = [cartURL, catalogURL, orderURL, paymentURL].map(
+    (url) => `${url}/healthz`,
+  );
+  endpoints.push(`${keycloakURL}/realms/gomall/protocol/openid-connect/certs`);
+  await Promise.all(
+    endpoints.map(async (url) => {
+      await expect
+        .poll(
+          async () => {
+            try {
+              return (await fetch(url, { signal: AbortSignal.timeout(2_000) }))
+                .status;
+            } catch (error) {
+              return String(error);
+            }
+          },
+          { message: `Wait for ${url}`, timeout: 45_000 },
+        )
+        .toBe(200);
+    }),
+  );
+  if (["saga", "recovery"].includes(process.env.GOMALL_E2E_PROFILE ?? "")) {
+    // Empty checkout is rejected during validation with an enabled worker.
+    const response = await fetch(`${orderURL}/v1/orders/checkout`, {
+      method: "POST",
+      headers: { "Content-Type": "application/protojson" },
+      body: "{}",
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (response.status !== 400)
+      throw new Error(
+        `Expected enabled saga profile, got checkout HTTP ${response.status}`,
+      );
+    return captureAspireLogs;
+  }
   const response = await fetch(`${catalogURL}/v1/admin/seed`, {
     method: "POST",
     signal: AbortSignal.timeout(15_000),
@@ -10,4 +94,5 @@ export default async function globalSetup() {
       `Could not seed the Aspire catalog: ${response.status} ${await response.text()}`,
     );
   }
+  return captureAspireLogs;
 }

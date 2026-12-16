@@ -42,12 +42,8 @@ func (r *stubPaymentRepo) GetByID(_ context.Context, id uuid.UUID) (*biz.Payment
 	return &biz.Payment{ID: id, Status: "PENDING"}, nil
 }
 
-func (r *stubPaymentRepo) ListByUser(_ context.Context, _ string, _, _ int) ([]*biz.Payment, int, error) {
+func (r *stubPaymentRepo) List(_ context.Context, _, _ string, _, _ int) ([]*biz.Payment, int, error) {
 	return nil, 0, nil
-}
-
-func (r *stubPaymentRepo) ListByOrder(_ context.Context, _ string) ([]*biz.Payment, error) {
-	return nil, nil
 }
 
 func (r *stubPaymentRepo) UpdateStatus(_ context.Context, id uuid.UUID, status string) (*biz.Payment, error) {

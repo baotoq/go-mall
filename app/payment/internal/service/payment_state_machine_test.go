@@ -41,12 +41,8 @@ func (r *stateMachineRepo) GetByID(_ context.Context, id uuid.UUID) (*biz.Paymen
 	return &cp, nil
 }
 
-func (r *stateMachineRepo) ListByUser(_ context.Context, _ string, _, _ int) ([]*biz.Payment, int, error) {
+func (r *stateMachineRepo) List(_ context.Context, _, _ string, _, _ int) ([]*biz.Payment, int, error) {
 	return nil, 0, nil
-}
-
-func (r *stateMachineRepo) ListByOrder(_ context.Context, _ string) ([]*biz.Payment, error) {
-	return nil, nil
 }
 
 func (r *stateMachineRepo) UpdateStatus(_ context.Context, id uuid.UUID, status string) (*biz.Payment, error) {

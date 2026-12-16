@@ -36,24 +36,14 @@ func (r *stubPaymentRepo) GetByID(_ context.Context, id uuid.UUID) (*biz.Payment
 	return p, nil
 }
 
-func (r *stubPaymentRepo) ListByUser(_ context.Context, userID string, _, _ int) ([]*biz.Payment, int, error) {
+func (r *stubPaymentRepo) List(_ context.Context, userID, orderID string, _, _ int) ([]*biz.Payment, int, error) {
 	var out []*biz.Payment
 	for _, p := range r.payments {
-		if p.UserID == userID {
+		if (userID == "" || p.UserID == userID) && (orderID == "" || p.OrderID == orderID) {
 			out = append(out, p)
 		}
 	}
 	return out, len(out), nil
-}
-
-func (r *stubPaymentRepo) ListByOrder(_ context.Context, orderID string) ([]*biz.Payment, error) {
-	var out []*biz.Payment
-	for _, p := range r.payments {
-		if p.OrderID == orderID {
-			out = append(out, p)
-		}
-	}
-	return out, nil
 }
 
 func (r *stubPaymentRepo) UpdateStatus(_ context.Context, id uuid.UUID, status string) (*biz.Payment, error) {
@@ -132,7 +122,7 @@ func TestPaymentUsecase_Refund_notFound(t *testing.T) {
 	assert.ErrorIs(t, err, biz.ErrPaymentNotFound)
 }
 
-func TestPaymentUsecase_ListPayments_orderTakesPriority(t *testing.T) {
+func TestPaymentUsecase_ListPayments_filtersByOrderAndUser(t *testing.T) {
 	repo := newStubPaymentRepo()
 	uc := newUC(repo)
 	_, _ = uc.Create(context.Background(), &biz.Payment{OrderID: "ord-x", UserID: "u1"})
@@ -142,8 +132,8 @@ func TestPaymentUsecase_ListPayments_orderTakesPriority(t *testing.T) {
 	got, total, err := uc.ListPayments(context.Background(), "u1", "ord-x", 1, 50)
 
 	require.NoError(t, err)
-	assert.Equal(t, 2, total)
-	assert.Len(t, got, 2)
+	assert.Equal(t, 1, total)
+	assert.Len(t, got, 1)
 }
 
 func TestPaymentUsecase_ListPayments_byUser(t *testing.T) {

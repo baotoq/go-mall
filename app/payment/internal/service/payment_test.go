@@ -67,11 +67,11 @@ func (r *nopPaymentRepo) GetByID(_ context.Context, id uuid.UUID) (*biz.Payment,
 	}
 	return &biz.Payment{ID: id, Status: status}, nil
 }
-func (r *nopPaymentRepo) ListByUser(_ context.Context, _ string, _, _ int) ([]*biz.Payment, int, error) {
+func (r *nopPaymentRepo) List(_ context.Context, _, orderID string, _, _ int) ([]*biz.Payment, int, error) {
+	if orderID != "" {
+		return []*biz.Payment{{ID: uuid.New(), Status: "COMPLETED"}}, 1, nil
+	}
 	return []*biz.Payment{{ID: uuid.New(), Status: "PENDING"}}, 1, nil
-}
-func (r *nopPaymentRepo) ListByOrder(_ context.Context, _ string) ([]*biz.Payment, error) {
-	return []*biz.Payment{{ID: uuid.New(), Status: "COMPLETED"}}, nil
 }
 func (r *nopPaymentRepo) UpdateStatus(_ context.Context, id uuid.UUID, status string) (*biz.Payment, error) {
 	return &biz.Payment{ID: id, Status: status}, nil

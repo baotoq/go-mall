@@ -188,6 +188,7 @@ func (uc *OrderUsecase) CreateForCheckout(ctx context.Context, in CheckoutInput)
 type paymentRequestedPayload struct {
 	WorkflowInstanceID string `json:"workflow_instance_id"`
 	OrderID            string `json:"order_id"`
+	UserID             string `json:"user_id"`
 	Amount             int64  `json:"amount"`
 	Currency           string `json:"currency"`
 	Attempt            int32  `json:"attempt"`
@@ -207,6 +208,7 @@ func (uc *OrderUsecase) PublishPaymentRequested(ctx context.Context, in PaymentR
 	evt := paymentRequestedPayload{
 		WorkflowInstanceID: in.WorkflowID,
 		OrderID:            in.OrderID,
+		UserID:             in.UserID,
 		Amount:             in.Amount,
 		Currency:           in.Currency,
 		Attempt:            in.Attempt,

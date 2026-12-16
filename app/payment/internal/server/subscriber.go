@@ -17,6 +17,7 @@ import (
 type paymentRequestedEvent struct {
 	WorkflowInstanceID string `json:"workflow_instance_id"`
 	OrderID            string `json:"order_id"`
+	UserID             string `json:"user_id"`
 	Amount             int64  `json:"amount"`
 	Currency           string `json:"currency"`
 	Attempt            int32  `json:"attempt"`
@@ -74,6 +75,7 @@ func (s *PaymentSubscriber) handlePaymentRequested(ctx context.Context, evt paym
 
 	_, err = s.uc.CreateFromWorkflow(ctx, biz.CreatePaymentInput{
 		OrderID:            evt.OrderID,
+		UserID:             evt.UserID,
 		AmountCents:        evt.Amount,
 		Currency:           evt.Currency,
 		Provider:           "dapr-workflow",

@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -10,6 +11,7 @@ import (
 	pkgdapr "gomall/pkg/dapr"
 	"gomall/pkg/outbox"
 
+	workflowapi "github.com/dapr/durabletask-go/api"
 	"github.com/dapr/durabletask-go/workflow"
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
 	"google.golang.org/grpc/codes"
@@ -20,6 +22,7 @@ import (
 // extracted so tests can inject a fake without a live gRPC connection.
 type raiseEventer interface {
 	RaiseEvent(ctx context.Context, id, eventName string, opts ...workflow.RaiseEventOptions) error
+	FetchWorkflowMetadata(ctx context.Context, id string, opts ...workflow.FetchWorkflowMetadataOptions) (*workflow.WorkflowMetadata, error)
 }
 
 // paymentResultEvent is the payload received on payment.completed and
@@ -111,8 +114,15 @@ func (s *OrderSubscriber) raisePaymentResult(ctx context.Context, daprTopic stri
 		return nil
 	}
 
-	st, ok := status.FromError(err)
-	if ok && (st.Code() == codes.NotFound || st.Code() == codes.FailedPrecondition) {
+	st := status.Convert(err)
+	orphan := st.Code() == codes.NotFound || st.Code() == codes.FailedPrecondition
+	if st.Code() == codes.Unknown {
+		// Dapr can return Unknown from RaiseEvent for a purged instance.
+		// Confirm the instance is missing before treating the event as an orphan.
+		_, lookupErr := s.wfc.FetchWorkflowMetadata(ctx, evt.WorkflowInstanceID)
+		orphan = errors.Is(lookupErr, workflowapi.ErrInstanceNotFound) || status.Code(lookupErr) == codes.NotFound
+	}
+	if orphan {
 		s.log.Warn(fmt.Sprintf("order subscriber: workflow %s not found for topic %s attempt %d, storing DLQ: %v", evt.WorkflowInstanceID, daprTopic, evt.Attempt, err))
 		biz.SagaMetrics.RecordOrphanPayment()
 
@@ -122,7 +132,7 @@ func (s *OrderSubscriber) raisePaymentResult(ctx context.Context, daprTopic stri
 			payload = []byte("{}")
 		}
 		if dlqErr := s.dlq.Insert(ctx, daprTopic, payload, evt.WorkflowInstanceID, st.Message()); dlqErr != nil {
-			s.log.Error(fmt.Sprintf("order subscriber: DLQ insert failed workflow=%s: %v", evt.WorkflowInstanceID, dlqErr))
+			return fmt.Errorf("order subscriber: DLQ insert failed for workflow %s: %w", evt.WorkflowInstanceID, dlqErr)
 		}
 		return nil // ACK
 	}

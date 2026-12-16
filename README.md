@@ -25,7 +25,7 @@ A microservice e-commerce monorepo built with [go-kratos](https://github.com/go-
 - Node.js 24.15 or a newer Node 24 release, and npm
 - Docker Desktop or OrbStack
 - [Aspire CLI 17.0.1 or later](https://aspire.dev/get-started/install-cli/)
-- Dapr CLI and a local 1.17.x runtime. Install the runtime with `dapr init --slim --runtime-version 1.17.6`.
+- Dapr CLI and a local 1.19.3 runtime. Install the runtime with `dapr init --slim --runtime-version 1.19.3`.
 
 ## Getting Started
 
@@ -72,19 +72,22 @@ With the local development ports free, run from the repo root.
 
 ```bash
 npm --prefix app/web ci
-cd app/web
-npx playwright install chromium
-npm run test:e2e
+npm --prefix app/web exec -- playwright install chromium
+make test-e2e-full
 ```
 
-Playwright starts Aspire, seeds the catalog, creates its own carts and accounts,
-and shuts down the stack after the tests. Checkout exercises the running Go
-order service. Test data lives in the disposable local stack.
+`make test-e2e-smoke` runs the pull request cases. `make test-e2e` runs the
+storefront, HTTP, and gRPC cases. `make test-e2e-full` adds the Dapr saga and
+recovery profiles and starts a fresh Aspire stack for each profile. Recovery
+restarts the Order resource and injects faults into its disposable database.
+Use `DAPRD_PATH` for a custom runtime path or `ASPIRE` for a custom CLI path.
+See the [test plan and coverage inventory](docs/e2e-test-plan.md) for the cases
+and their CI entry points.
 
 If Aspire is already running, expand `web` in the dashboard and select
-**Start** on `web-e2e`. This runs the same suite against the current development
-stack and streams the results to the resource's console. Install Playwright's
-Chromium in advance using the command above.
+**Start** on `web-e2e` to run the default suite against the current development
+stack. Install Playwright's Chromium in advance using the command above.
+The recovery profile requires a stack started by the test runner.
 
 ### Code generation
 

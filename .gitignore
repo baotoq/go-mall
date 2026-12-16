@@ -45,3 +45,5 @@ deploy/helm/tmpcharts/
 
 # Generated Aspire SDK and local state
 /deploy/aspire/.aspire/
+
+/deploy/.e2e-*/

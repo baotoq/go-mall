@@ -61,7 +61,7 @@ func (r *paymentRepo) GetByID(ctx context.Context, id uuid.UUID) (*biz.Payment, 
 	return entToPayment(p), nil
 }
 
-func (r *paymentRepo) ListByUser(ctx context.Context, userID string, page, pageSize int) ([]*biz.Payment, int, error) {
+func (r *paymentRepo) List(ctx context.Context, userID, orderID string, page, pageSize int) ([]*biz.Payment, int, error) {
 	if page < 1 {
 		page = 1
 	}
@@ -70,15 +70,18 @@ func (r *paymentRepo) ListByUser(ctx context.Context, userID string, page, pageS
 	}
 	offset := (page - 1) * pageSize
 
-	total, err := r.data.db.Payment.Query().
-		Where(entpayment.UserID(userID)).
-		Count(ctx)
+	query := r.data.db.Payment.Query()
+	if userID != "" || orderID == "" {
+		query.Where(entpayment.UserID(userID))
+	}
+	if orderID != "" {
+		query.Where(entpayment.OrderID(orderID))
+	}
+	total, err := query.Clone().Count(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
-
-	payments, err := r.data.db.Payment.Query().
-		Where(entpayment.UserID(userID)).
+	payments, err := query.Order(entpayment.ByCreatedAt(), entpayment.ByID()).
 		Offset(offset).
 		Limit(pageSize).
 		All(ctx)
@@ -91,21 +94,6 @@ func (r *paymentRepo) ListByUser(ctx context.Context, userID string, page, pageS
 		result = append(result, entToPayment(p))
 	}
 	return result, total, nil
-}
-
-func (r *paymentRepo) ListByOrder(ctx context.Context, orderID string) ([]*biz.Payment, error) {
-	payments, err := r.data.db.Payment.Query().
-		Where(entpayment.OrderID(orderID)).
-		All(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	result := make([]*biz.Payment, 0, len(payments))
-	for _, p := range payments {
-		result = append(result, entToPayment(p))
-	}
-	return result, nil
 }
 
 func (r *paymentRepo) UpdateStatus(ctx context.Context, id uuid.UUID, status string) (*biz.Payment, error) {
@@ -135,9 +123,8 @@ func (r *paymentRepo) GetByWorkflowAndAttempt(ctx context.Context, workflowInsta
 	return entToPayment(p), nil
 }
 
-// UpdateStatusInTx loads the payment, calls emit (which may publish to outbox),
-// then updates status — all within a single sql.Tx so the outbox insert and
-// status update commit atomically.
+// UpdateStatusInTx claims the observed state before writing the outbox event.
+// Only one concurrent transition can commit for that state.
 func (r *paymentRepo) UpdateStatusInTx(ctx context.Context, id uuid.UUID, status string, emit func(ctx context.Context, tx biz.TxExecer, p *biz.Payment) error) (*biz.Payment, error) {
 	sqlTx, err := r.data.sqlDB.BeginTx(ctx, nil)
 	if err != nil {
@@ -147,7 +134,6 @@ func (r *paymentRepo) UpdateStatusInTx(ctx context.Context, id uuid.UUID, status
 
 	drv := entsql.NewDriver(dialect.Postgres, entsql.Conn{ExecQuerier: sqlTx})
 	txClient := ent.NewClient(ent.Driver(drv))
-	defer txClient.Close()
 
 	p, err := txClient.Payment.Query().
 		Where(entpayment.ID(id)).
@@ -160,15 +146,19 @@ func (r *paymentRepo) UpdateStatusInTx(ctx context.Context, id uuid.UUID, status
 	}
 	bizP := entToPayment(p)
 
+	affected, err := txClient.Payment.Update().
+		Where(entpayment.ID(id), entpayment.Status(p.Status)).SetStatus(status).Save(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if affected == 0 {
+		return nil, biz.ErrPaymentInvalidTransition
+	}
 	if err := emit(ctx, sqlTx, bizP); err != nil {
 		return nil, err
 	}
-
-	updated, err := txClient.Payment.UpdateOneID(id).SetStatus(status).Save(ctx)
+	updated, err := txClient.Payment.Get(ctx, id)
 	if err != nil {
-		if ent.IsNotFound(err) {
-			return nil, biz.ErrPaymentNotFound
-		}
 		return nil, err
 	}
 

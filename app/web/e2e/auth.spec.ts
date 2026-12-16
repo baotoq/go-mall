@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { webURL } from "./fixtures";
+import { signIn, webURL } from "./fixtures";
 
 // Aspire starts Keycloak with the gomall realm and serves the storefront.
 // Each test creates its own user via the live `/api/auth/register` endpoint
@@ -9,7 +9,41 @@ function uniqueEmail(label: string): string {
   return `e2e-${label}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
 }
 
+test.use({ trace: "off" });
+
 test.describe("Auth", () => {
+  test("sign out protects checkout and keeps the sign-in destination", async ({
+    page,
+    request,
+  }) => {
+    await signIn(page, request);
+    await page.getByRole("button", { name: /sign out/i }).click();
+    await expect(page.getByRole("link", { name: /sign in/i })).toBeVisible();
+    await page.goto("/checkout");
+    await expect(page).toHaveURL(
+      (url) =>
+        url.pathname === "/signin" &&
+        url.searchParams.get("callbackUrl") === "/checkout",
+    );
+  });
+
+  test("duplicate registration keeps the original credentials", async ({
+    request,
+  }) => {
+    const email = uniqueEmail("duplicate");
+    const register = (password: string) =>
+      request.post("/api/auth/register", {
+        headers: { Origin: webURL },
+        data: { email, password },
+      });
+    expect(await (await register("TestPass123!")).json()).toMatchObject({
+      success: true,
+    });
+    expect(await (await register("DifferentPass123!")).json()).toMatchObject({
+      message: expect.stringContaining("Check your inbox"),
+    });
+  });
+
   test("sign up creates account, signs the user in, redirects to home", async ({
     page,
   }) => {
