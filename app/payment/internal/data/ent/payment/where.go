@@ -85,6 +85,11 @@ func Provider(v string) predicate.Payment {
 	return predicate.Payment(sql.FieldEQ(FieldProvider, v))
 }
 
+// ProviderIntentID applies equality check predicate on the "provider_intent_id" field. It's identical to ProviderIntentIDEQ.
+func ProviderIntentID(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldEQ(FieldProviderIntentID, v))
+}
+
 // WorkflowInstanceID applies equality check predicate on the "workflow_instance_id" field. It's identical to WorkflowInstanceIDEQ.
 func WorkflowInstanceID(v string) predicate.Payment {
 	return predicate.Payment(sql.FieldEQ(FieldWorkflowInstanceID, v))
@@ -468,6 +473,81 @@ func ProviderEqualFold(v string) predicate.Payment {
 // ProviderContainsFold applies the ContainsFold predicate on the "provider" field.
 func ProviderContainsFold(v string) predicate.Payment {
 	return predicate.Payment(sql.FieldContainsFold(FieldProvider, v))
+}
+
+// ProviderIntentIDEQ applies the EQ predicate on the "provider_intent_id" field.
+func ProviderIntentIDEQ(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldEQ(FieldProviderIntentID, v))
+}
+
+// ProviderIntentIDNEQ applies the NEQ predicate on the "provider_intent_id" field.
+func ProviderIntentIDNEQ(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldNEQ(FieldProviderIntentID, v))
+}
+
+// ProviderIntentIDIn applies the In predicate on the "provider_intent_id" field.
+func ProviderIntentIDIn(vs ...string) predicate.Payment {
+	return predicate.Payment(sql.FieldIn(FieldProviderIntentID, vs...))
+}
+
+// ProviderIntentIDNotIn applies the NotIn predicate on the "provider_intent_id" field.
+func ProviderIntentIDNotIn(vs ...string) predicate.Payment {
+	return predicate.Payment(sql.FieldNotIn(FieldProviderIntentID, vs...))
+}
+
+// ProviderIntentIDGT applies the GT predicate on the "provider_intent_id" field.
+func ProviderIntentIDGT(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldGT(FieldProviderIntentID, v))
+}
+
+// ProviderIntentIDGTE applies the GTE predicate on the "provider_intent_id" field.
+func ProviderIntentIDGTE(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldGTE(FieldProviderIntentID, v))
+}
+
+// ProviderIntentIDLT applies the LT predicate on the "provider_intent_id" field.
+func ProviderIntentIDLT(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldLT(FieldProviderIntentID, v))
+}
+
+// ProviderIntentIDLTE applies the LTE predicate on the "provider_intent_id" field.
+func ProviderIntentIDLTE(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldLTE(FieldProviderIntentID, v))
+}
+
+// ProviderIntentIDContains applies the Contains predicate on the "provider_intent_id" field.
+func ProviderIntentIDContains(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldContains(FieldProviderIntentID, v))
+}
+
+// ProviderIntentIDHasPrefix applies the HasPrefix predicate on the "provider_intent_id" field.
+func ProviderIntentIDHasPrefix(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldHasPrefix(FieldProviderIntentID, v))
+}
+
+// ProviderIntentIDHasSuffix applies the HasSuffix predicate on the "provider_intent_id" field.
+func ProviderIntentIDHasSuffix(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldHasSuffix(FieldProviderIntentID, v))
+}
+
+// ProviderIntentIDIsNil applies the IsNil predicate on the "provider_intent_id" field.
+func ProviderIntentIDIsNil() predicate.Payment {
+	return predicate.Payment(sql.FieldIsNull(FieldProviderIntentID))
+}
+
+// ProviderIntentIDNotNil applies the NotNil predicate on the "provider_intent_id" field.
+func ProviderIntentIDNotNil() predicate.Payment {
+	return predicate.Payment(sql.FieldNotNull(FieldProviderIntentID))
+}
+
+// ProviderIntentIDEqualFold applies the EqualFold predicate on the "provider_intent_id" field.
+func ProviderIntentIDEqualFold(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldEqualFold(FieldProviderIntentID, v))
+}
+
+// ProviderIntentIDContainsFold applies the ContainsFold predicate on the "provider_intent_id" field.
+func ProviderIntentIDContainsFold(v string) predicate.Payment {
+	return predicate.Payment(sql.FieldContainsFold(FieldProviderIntentID, v))
 }
 
 // WorkflowInstanceIDEQ applies the EQ predicate on the "workflow_instance_id" field.

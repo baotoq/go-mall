@@ -2,10 +2,13 @@ package main
 
 import (
 	"flag"
+	"gomall/pkg/observe"
 	"log/slog"
 	"os"
 
+	"gomall/app/payment/internal/biz"
 	"gomall/app/payment/internal/conf"
+	"gomall/app/payment/internal/gateway"
 	"gomall/pkg/bootstrap"
 	"gomall/pkg/outbox"
 	"gomall/pkg/secrets"
@@ -53,6 +56,11 @@ func main() {
 	flag.Parse()
 	logger := bootstrap.NewLogger(id, Name, Version)
 	klog.SetDefault(logger)
+	stopObserve, err := observe.Start("payment", logger)
+	if err != nil {
+		panic(err)
+	}
+	defer stopObserve()
 
 	c := config.New(
 		config.WithSource(
@@ -94,7 +102,20 @@ func main() {
 		auth.InternalToken = sec.PaymentInternalToken
 	}
 
-	app, cleanup, err := wireApp(bc.Server, bc.Data, auth, logger, daprClient)
+	var provider biz.Provider
+	switch os.Getenv("PAYMENT_GATEWAY") {
+	case "", "ledger":
+	case biz.StripeTest:
+		stripe, err := gateway.NewStripeTest(secret["PAYMENT_STRIPE_TEST_KEY"], secret["PAYMENT_STRIPE_WEBHOOK_SECRET"], nil)
+		if err != nil {
+			panic(err)
+		}
+		provider = stripe
+	default:
+		panic("unsupported payment gateway")
+	}
+
+	app, cleanup, err := wireApp(bc.Server, bc.Data, auth, logger, daprClient, provider)
 	if err != nil {
 		panic(err)
 	}

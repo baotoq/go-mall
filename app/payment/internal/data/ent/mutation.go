@@ -41,6 +41,7 @@ type PaymentMutation struct {
 	currency             *string
 	status               *string
 	provider             *string
+	provider_intent_id   *string
 	workflow_instance_id *string
 	attempt              *int32
 	addattempt           *int32
@@ -392,6 +393,55 @@ func (m *PaymentMutation) ResetProvider() {
 	m.provider = nil
 }
 
+// SetProviderIntentID sets the "provider_intent_id" field.
+func (m *PaymentMutation) SetProviderIntentID(s string) {
+	m.provider_intent_id = &s
+}
+
+// ProviderIntentID returns the value of the "provider_intent_id" field in the mutation.
+func (m *PaymentMutation) ProviderIntentID() (r string, exists bool) {
+	v := m.provider_intent_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProviderIntentID returns the old "provider_intent_id" field's value of the Payment entity.
+// If the Payment object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PaymentMutation) OldProviderIntentID(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProviderIntentID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProviderIntentID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProviderIntentID: %w", err)
+	}
+	return oldValue.ProviderIntentID, nil
+}
+
+// ClearProviderIntentID clears the value of the "provider_intent_id" field.
+func (m *PaymentMutation) ClearProviderIntentID() {
+	m.provider_intent_id = nil
+	m.clearedFields[payment.FieldProviderIntentID] = struct{}{}
+}
+
+// ProviderIntentIDCleared returns if the "provider_intent_id" field was cleared in this mutation.
+func (m *PaymentMutation) ProviderIntentIDCleared() bool {
+	_, ok := m.clearedFields[payment.FieldProviderIntentID]
+	return ok
+}
+
+// ResetProviderIntentID resets all changes to the "provider_intent_id" field.
+func (m *PaymentMutation) ResetProviderIntentID() {
+	m.provider_intent_id = nil
+	delete(m.clearedFields, payment.FieldProviderIntentID)
+}
+
 // SetWorkflowInstanceID sets the "workflow_instance_id" field.
 func (m *PaymentMutation) SetWorkflowInstanceID(s string) {
 	m.workflow_instance_id = &s
@@ -603,7 +653,7 @@ func (m *PaymentMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *PaymentMutation) Fields() []string {
-	fields := make([]string, 0, 10)
+	fields := make([]string, 0, 11)
 	if m.order_id != nil {
 		fields = append(fields, payment.FieldOrderID)
 	}
@@ -621,6 +671,9 @@ func (m *PaymentMutation) Fields() []string {
 	}
 	if m.provider != nil {
 		fields = append(fields, payment.FieldProvider)
+	}
+	if m.provider_intent_id != nil {
+		fields = append(fields, payment.FieldProviderIntentID)
 	}
 	if m.workflow_instance_id != nil {
 		fields = append(fields, payment.FieldWorkflowInstanceID)
@@ -654,6 +707,8 @@ func (m *PaymentMutation) Field(name string) (ent.Value, bool) {
 		return m.Status()
 	case payment.FieldProvider:
 		return m.Provider()
+	case payment.FieldProviderIntentID:
+		return m.ProviderIntentID()
 	case payment.FieldWorkflowInstanceID:
 		return m.WorkflowInstanceID()
 	case payment.FieldAttempt:
@@ -683,6 +738,8 @@ func (m *PaymentMutation) OldField(ctx context.Context, name string) (ent.Value,
 		return m.OldStatus(ctx)
 	case payment.FieldProvider:
 		return m.OldProvider(ctx)
+	case payment.FieldProviderIntentID:
+		return m.OldProviderIntentID(ctx)
 	case payment.FieldWorkflowInstanceID:
 		return m.OldWorkflowInstanceID(ctx)
 	case payment.FieldAttempt:
@@ -741,6 +798,13 @@ func (m *PaymentMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetProvider(v)
+		return nil
+	case payment.FieldProviderIntentID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProviderIntentID(v)
 		return nil
 	case payment.FieldWorkflowInstanceID:
 		v, ok := value.(string)
@@ -827,6 +891,9 @@ func (m *PaymentMutation) AddField(name string, value ent.Value) error {
 // mutation.
 func (m *PaymentMutation) ClearedFields() []string {
 	var fields []string
+	if m.FieldCleared(payment.FieldProviderIntentID) {
+		fields = append(fields, payment.FieldProviderIntentID)
+	}
 	if m.FieldCleared(payment.FieldWorkflowInstanceID) {
 		fields = append(fields, payment.FieldWorkflowInstanceID)
 	}
@@ -844,6 +911,9 @@ func (m *PaymentMutation) FieldCleared(name string) bool {
 // error if the field is not defined in the schema.
 func (m *PaymentMutation) ClearField(name string) error {
 	switch name {
+	case payment.FieldProviderIntentID:
+		m.ClearProviderIntentID()
+		return nil
 	case payment.FieldWorkflowInstanceID:
 		m.ClearWorkflowInstanceID()
 		return nil
@@ -872,6 +942,9 @@ func (m *PaymentMutation) ResetField(name string) error {
 		return nil
 	case payment.FieldProvider:
 		m.ResetProvider()
+		return nil
+	case payment.FieldProviderIntentID:
+		m.ResetProviderIntentID()
 		return nil
 	case payment.FieldWorkflowInstanceID:
 		m.ResetWorkflowInstanceID()

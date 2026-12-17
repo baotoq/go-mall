@@ -81,6 +81,20 @@ func (_c *PaymentCreate) SetProvider(v string) *PaymentCreate {
 	return _c
 }
 
+// SetProviderIntentID sets the "provider_intent_id" field.
+func (_c *PaymentCreate) SetProviderIntentID(v string) *PaymentCreate {
+	_c.mutation.SetProviderIntentID(v)
+	return _c
+}
+
+// SetNillableProviderIntentID sets the "provider_intent_id" field if the given value is not nil.
+func (_c *PaymentCreate) SetNillableProviderIntentID(v *string) *PaymentCreate {
+	if v != nil {
+		_c.SetProviderIntentID(*v)
+	}
+	return _c
+}
+
 // SetWorkflowInstanceID sets the "workflow_instance_id" field.
 func (_c *PaymentCreate) SetWorkflowInstanceID(v string) *PaymentCreate {
 	_c.mutation.SetWorkflowInstanceID(v)
@@ -261,6 +275,11 @@ func (_c *PaymentCreate) check() error {
 			return &ValidationError{Name: "provider", err: fmt.Errorf(`ent: validator failed for field "Payment.provider": %w`, err)}
 		}
 	}
+	if v, ok := _c.mutation.ProviderIntentID(); ok {
+		if err := payment.ProviderIntentIDValidator(v); err != nil {
+			return &ValidationError{Name: "provider_intent_id", err: fmt.Errorf(`ent: validator failed for field "Payment.provider_intent_id": %w`, err)}
+		}
+	}
 	if v, ok := _c.mutation.WorkflowInstanceID(); ok {
 		if err := payment.WorkflowInstanceIDValidator(v); err != nil {
 			return &ValidationError{Name: "workflow_instance_id", err: fmt.Errorf(`ent: validator failed for field "Payment.workflow_instance_id": %w`, err)}
@@ -333,6 +352,10 @@ func (_c *PaymentCreate) createSpec() (*Payment, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Provider(); ok {
 		_spec.SetField(payment.FieldProvider, field.TypeString, value)
 		_node.Provider = value
+	}
+	if value, ok := _c.mutation.ProviderIntentID(); ok {
+		_spec.SetField(payment.FieldProviderIntentID, field.TypeString, value)
+		_node.ProviderIntentID = &value
 	}
 	if value, ok := _c.mutation.WorkflowInstanceID(); ok {
 		_spec.SetField(payment.FieldWorkflowInstanceID, field.TypeString, value)

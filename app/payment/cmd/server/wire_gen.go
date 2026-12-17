@@ -24,7 +24,7 @@ import (
 
 // Injectors from wire.go:
 
-func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logger *slog.Logger, clientClient client.Client) (*kratos.App, func(), error) {
+func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logger *slog.Logger, clientClient client.Client, provider biz.Provider) (*kratos.App, func(), error) {
 	db, cleanup, err := data.ProvideSQLDB(confData)
 	if err != nil {
 		return nil, nil, err
@@ -43,7 +43,8 @@ func wireApp(confServer *conf.Server, confData *conf.Data, auth *conf.Auth, logg
 	}
 	paymentRepo := data.NewPaymentRepo(dataData, logger)
 	outboxPublisher := data.NewOutboxPublisher(outboxClient)
-	paymentUsecase := biz.NewPaymentUsecase(paymentRepo, outboxPublisher)
+	intentStore := data.NewIntentStore(dataData, logger)
+	paymentUsecase := biz.NewPaymentUsecaseWithProvider(paymentRepo, outboxPublisher, intentStore, provider)
 	paymentService := service.NewPaymentServiceFromAuth(paymentUsecase, auth)
 	grpcServer := server.NewGRPCServer(confServer, auth, paymentService, logger)
 	paymentSubscriber := server.NewPaymentSubscriber(paymentUsecase, outboxClient, logger)

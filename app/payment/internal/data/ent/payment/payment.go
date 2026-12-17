@@ -26,6 +26,8 @@ const (
 	FieldStatus = "status"
 	// FieldProvider holds the string denoting the provider field in the database.
 	FieldProvider = "provider"
+	// FieldProviderIntentID holds the string denoting the provider_intent_id field in the database.
+	FieldProviderIntentID = "provider_intent_id"
 	// FieldWorkflowInstanceID holds the string denoting the workflow_instance_id field in the database.
 	FieldWorkflowInstanceID = "workflow_instance_id"
 	// FieldAttempt holds the string denoting the attempt field in the database.
@@ -47,6 +49,7 @@ var Columns = []string{
 	FieldCurrency,
 	FieldStatus,
 	FieldProvider,
+	FieldProviderIntentID,
 	FieldWorkflowInstanceID,
 	FieldAttempt,
 	FieldCreatedAt,
@@ -80,6 +83,8 @@ var (
 	StatusValidator func(string) error
 	// ProviderValidator is a validator for the "provider" field. It is called by the builders before save.
 	ProviderValidator func(string) error
+	// ProviderIntentIDValidator is a validator for the "provider_intent_id" field. It is called by the builders before save.
+	ProviderIntentIDValidator func(string) error
 	// WorkflowInstanceIDValidator is a validator for the "workflow_instance_id" field. It is called by the builders before save.
 	WorkflowInstanceIDValidator func(string) error
 	// DefaultAttempt holds the default value on creation for the "attempt" field.
@@ -130,6 +135,11 @@ func ByStatus(opts ...sql.OrderTermOption) OrderOption {
 // ByProvider orders the results by the provider field.
 func ByProvider(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldProvider, opts...).ToFunc()
+}
+
+// ByProviderIntentID orders the results by the provider_intent_id field.
+func ByProviderIntentID(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldProviderIntentID, opts...).ToFunc()
 }
 
 // ByWorkflowInstanceID orders the results by the workflow_instance_id field.

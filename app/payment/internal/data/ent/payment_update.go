@@ -119,6 +119,26 @@ func (_u *PaymentUpdate) SetNillableProvider(v *string) *PaymentUpdate {
 	return _u
 }
 
+// SetProviderIntentID sets the "provider_intent_id" field.
+func (_u *PaymentUpdate) SetProviderIntentID(v string) *PaymentUpdate {
+	_u.mutation.SetProviderIntentID(v)
+	return _u
+}
+
+// SetNillableProviderIntentID sets the "provider_intent_id" field if the given value is not nil.
+func (_u *PaymentUpdate) SetNillableProviderIntentID(v *string) *PaymentUpdate {
+	if v != nil {
+		_u.SetProviderIntentID(*v)
+	}
+	return _u
+}
+
+// ClearProviderIntentID clears the value of the "provider_intent_id" field.
+func (_u *PaymentUpdate) ClearProviderIntentID() *PaymentUpdate {
+	_u.mutation.ClearProviderIntentID()
+	return _u
+}
+
 // SetWorkflowInstanceID sets the "workflow_instance_id" field.
 func (_u *PaymentUpdate) SetWorkflowInstanceID(v string) *PaymentUpdate {
 	_u.mutation.SetWorkflowInstanceID(v)
@@ -234,6 +254,11 @@ func (_u *PaymentUpdate) check() error {
 			return &ValidationError{Name: "provider", err: fmt.Errorf(`ent: validator failed for field "Payment.provider": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.ProviderIntentID(); ok {
+		if err := payment.ProviderIntentIDValidator(v); err != nil {
+			return &ValidationError{Name: "provider_intent_id", err: fmt.Errorf(`ent: validator failed for field "Payment.provider_intent_id": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.WorkflowInstanceID(); ok {
 		if err := payment.WorkflowInstanceIDValidator(v); err != nil {
 			return &ValidationError{Name: "workflow_instance_id", err: fmt.Errorf(`ent: validator failed for field "Payment.workflow_instance_id": %w`, err)}
@@ -274,6 +299,12 @@ func (_u *PaymentUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.Provider(); ok {
 		_spec.SetField(payment.FieldProvider, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ProviderIntentID(); ok {
+		_spec.SetField(payment.FieldProviderIntentID, field.TypeString, value)
+	}
+	if _u.mutation.ProviderIntentIDCleared() {
+		_spec.ClearField(payment.FieldProviderIntentID, field.TypeString)
 	}
 	if value, ok := _u.mutation.WorkflowInstanceID(); ok {
 		_spec.SetField(payment.FieldWorkflowInstanceID, field.TypeString, value)
@@ -398,6 +429,26 @@ func (_u *PaymentUpdateOne) SetNillableProvider(v *string) *PaymentUpdateOne {
 	if v != nil {
 		_u.SetProvider(*v)
 	}
+	return _u
+}
+
+// SetProviderIntentID sets the "provider_intent_id" field.
+func (_u *PaymentUpdateOne) SetProviderIntentID(v string) *PaymentUpdateOne {
+	_u.mutation.SetProviderIntentID(v)
+	return _u
+}
+
+// SetNillableProviderIntentID sets the "provider_intent_id" field if the given value is not nil.
+func (_u *PaymentUpdateOne) SetNillableProviderIntentID(v *string) *PaymentUpdateOne {
+	if v != nil {
+		_u.SetProviderIntentID(*v)
+	}
+	return _u
+}
+
+// ClearProviderIntentID clears the value of the "provider_intent_id" field.
+func (_u *PaymentUpdateOne) ClearProviderIntentID() *PaymentUpdateOne {
+	_u.mutation.ClearProviderIntentID()
 	return _u
 }
 
@@ -529,6 +580,11 @@ func (_u *PaymentUpdateOne) check() error {
 			return &ValidationError{Name: "provider", err: fmt.Errorf(`ent: validator failed for field "Payment.provider": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.ProviderIntentID(); ok {
+		if err := payment.ProviderIntentIDValidator(v); err != nil {
+			return &ValidationError{Name: "provider_intent_id", err: fmt.Errorf(`ent: validator failed for field "Payment.provider_intent_id": %w`, err)}
+		}
+	}
 	if v, ok := _u.mutation.WorkflowInstanceID(); ok {
 		if err := payment.WorkflowInstanceIDValidator(v); err != nil {
 			return &ValidationError{Name: "workflow_instance_id", err: fmt.Errorf(`ent: validator failed for field "Payment.workflow_instance_id": %w`, err)}
@@ -586,6 +642,12 @@ func (_u *PaymentUpdateOne) sqlSave(ctx context.Context) (_node *Payment, err er
 	}
 	if value, ok := _u.mutation.Provider(); ok {
 		_spec.SetField(payment.FieldProvider, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ProviderIntentID(); ok {
+		_spec.SetField(payment.FieldProviderIntentID, field.TypeString, value)
+	}
+	if _u.mutation.ProviderIntentIDCleared() {
+		_spec.ClearField(payment.FieldProviderIntentID, field.TypeString)
 	}
 	if value, ok := _u.mutation.WorkflowInstanceID(); ok {
 		_spec.SetField(payment.FieldWorkflowInstanceID, field.TypeString, value)

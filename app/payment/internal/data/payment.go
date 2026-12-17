@@ -7,6 +7,7 @@ import (
 	"gomall/app/payment/internal/biz"
 	"gomall/app/payment/internal/data/ent"
 	entpayment "gomall/app/payment/internal/data/ent/payment"
+	"gomall/pkg/audit"
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
@@ -97,14 +98,12 @@ func (r *paymentRepo) List(ctx context.Context, userID, orderID string, page, pa
 }
 
 func (r *paymentRepo) UpdateStatus(ctx context.Context, id uuid.UUID, status string) (*biz.Payment, error) {
-	updated, err := r.data.db.Payment.UpdateOneID(id).SetStatus(status).Save(ctx)
-	if err != nil {
-		if ent.IsNotFound(err) {
-			return nil, biz.ErrPaymentNotFound
+	return r.UpdateStatusInTx(ctx, id, status, func(_ context.Context, _ biz.TxExecer, p *biz.Payment) error {
+		if p.Status != "COMPLETED" || status != "REFUNDED" || p.Provider == biz.StripeTest || p.WorkflowInstanceID != nil {
+			return biz.ErrPaymentInvalidTransition
 		}
-		return nil, err
-	}
-	return entToPayment(updated), nil
+		return nil
+	})
 }
 
 func (r *paymentRepo) GetByWorkflowAndAttempt(ctx context.Context, workflowInstanceID string, attempt int32) (*biz.Payment, error) {
@@ -162,6 +161,9 @@ func (r *paymentRepo) UpdateStatusInTx(ctx context.Context, id uuid.UUID, status
 		return nil, err
 	}
 
+	if err = audit.Append(ctx, sqlTx, audit.Record{ID: audit.StableID(audit.PaymentTransition, id, p.Status+":"+status), Action: audit.PaymentTransition, Resource: id, Previous: p.Status, Next: status, Amount: &audit.Money{Cents: p.AmountCents, Currency: p.Currency}}); err != nil {
+		return nil, err
+	}
 	if err := sqlTx.Commit(); err != nil {
 		return nil, err
 	}
@@ -177,9 +179,33 @@ func entToPayment(p *ent.Payment) *biz.Payment {
 		Currency:           p.Currency,
 		Status:             p.Status,
 		Provider:           p.Provider,
+		ProviderIntentID:   p.ProviderIntentID,
 		WorkflowInstanceID: p.WorkflowInstanceID,
 		Attempt:            p.Attempt,
 		CreatedAt:          p.CreatedAt,
 		UpdatedAt:          p.UpdatedAt,
 	}
+}
+
+// NewIntentStore is the narrow write interface for the provider binding.
+func NewIntentStore(data *Data, logger *slog.Logger) biz.IntentStore {
+	return &paymentRepo{data: data, log: logger}
+}
+
+func (r *paymentRepo) BindIntent(ctx context.Context, id uuid.UUID, intentID string) error {
+	n, err := r.data.db.Payment.Update().Where(
+		entpayment.ID(id), entpayment.Status("PENDING"),
+		entpayment.ProviderIntentIDIsNil(),
+	).SetProviderIntentID(intentID).Save(ctx)
+	if err != nil || n > 0 {
+		return err
+	}
+	p, err := r.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if p.ProviderIntentID != nil && *p.ProviderIntentID == intentID {
+		return nil
+	}
+	return biz.ErrWebhookMismatch
 }

@@ -20,6 +20,7 @@ func (Payment) Fields() []ent.Field {
 		field.String("currency").Default("USD").MaxLen(3),
 		field.String("status").Default("PENDING").MaxLen(20),
 		field.String("provider").MaxLen(64),
+		field.String("provider_intent_id").MaxLen(255).Optional().Nillable().Unique(),
 		field.String("workflow_instance_id").MaxLen(255).Optional().Nillable(),
 		field.Int32("attempt").Default(0),
 		field.Time("created_at").Default(time.Now).Immutable(),

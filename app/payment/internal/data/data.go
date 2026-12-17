@@ -10,6 +10,7 @@ import (
 	"gomall/app/payment/internal/biz"
 	"gomall/app/payment/internal/conf"
 	"gomall/app/payment/internal/data/ent"
+	"gomall/pkg/audit"
 	"gomall/pkg/outbox"
 
 	"entgo.io/ent/dialect"
@@ -25,11 +26,13 @@ var ProviderSet = wire.NewSet(
 	NewOutboxPublisher,
 	NewData,
 	NewPaymentRepo,
+	NewIntentStore,
 )
 
 type Data struct {
-	db    *ent.Client
-	sqlDB *sql.DB
+	db     *ent.Client
+	sqlDB  *sql.DB
+	events *outbox.Client
 }
 
 func ProvideSQLDB(c *conf.Data) (*sql.DB, func(), error) {
@@ -66,6 +69,14 @@ func NewData(sqlDB *sql.DB, ob *outbox.Client, logger *slog.Logger) (*Data, func
 		_ = client.Close()
 		return nil, nil, err
 	}
+	if err := migrateRefunds(migrateCtx, sqlDB); err != nil {
+		_ = client.Close()
+		return nil, nil, err
+	}
+	if err := audit.Migrate(migrateCtx, sqlDB); err != nil {
+		_ = client.Close()
+		return nil, nil, err
+	}
 	if err := ob.Migrate(migrateCtx); err != nil {
 		_ = client.Close()
 		return nil, nil, err
@@ -75,5 +86,5 @@ func NewData(sqlDB *sql.DB, ob *outbox.Client, logger *slog.Logger) (*Data, func
 			logger.Error("close database", "err", err)
 		}
 	}
-	return &Data{db: client, sqlDB: sqlDB}, cleanup, nil
+	return &Data{db: client, sqlDB: sqlDB, events: ob}, cleanup, nil
 }

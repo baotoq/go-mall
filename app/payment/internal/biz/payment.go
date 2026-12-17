@@ -48,6 +48,7 @@ type Payment struct {
 	Currency           string
 	Status             string
 	Provider           string
+	ProviderIntentID   *string
 	WorkflowInstanceID *string
 	Attempt            int32
 	CreatedAt          time.Time
@@ -80,8 +81,10 @@ type PaymentRepo interface {
 }
 
 type PaymentUsecase struct {
-	repo   PaymentRepo
-	outbox OutboxPublisher
+	repo     PaymentRepo
+	outbox   OutboxPublisher
+	provider Provider
+	intents  IntentStore
 }
 
 func NewPaymentUsecase(repo PaymentRepo, outbox OutboxPublisher) *PaymentUsecase {
@@ -89,6 +92,10 @@ func NewPaymentUsecase(repo PaymentRepo, outbox OutboxPublisher) *PaymentUsecase
 }
 
 func (uc *PaymentUsecase) Create(ctx context.Context, p *Payment) (*Payment, error) {
+	if p.Provider == StripeTest {
+		// Public ledger calls cannot opt into the workflow gateway.
+		return nil, ErrPaymentInvalidTransition
+	}
 	p.Status = "PENDING"
 	return uc.repo.Create(ctx, p)
 }
@@ -102,6 +109,9 @@ func (uc *PaymentUsecase) CreateFromWorkflow(ctx context.Context, in CreatePayme
 		Currency:    in.Currency,
 		Provider:    in.Provider,
 		Attempt:     in.Attempt,
+	}
+	if uc.provider != nil {
+		p.Provider = uc.provider.Name()
 	}
 	if in.WorkflowInstanceID != "" {
 		p.WorkflowInstanceID = &in.WorkflowInstanceID
@@ -127,7 +137,7 @@ func (uc *PaymentUsecase) Refund(ctx context.Context, id uuid.UUID) (*Payment, e
 	if err != nil {
 		return nil, err
 	}
-	if p.Status != "COMPLETED" {
+	if p.Status != "COMPLETED" || p.Provider == StripeTest || p.WorkflowInstanceID != nil {
 		return nil, ErrPaymentCannotRefund
 	}
 	return uc.repo.UpdateStatus(ctx, id, "REFUNDED")
@@ -135,34 +145,33 @@ func (uc *PaymentUsecase) Refund(ctx context.Context, id uuid.UUID) (*Payment, e
 
 // CompletePayment transitions PENDING → COMPLETED and publishes payment.completed.
 func (uc *PaymentUsecase) CompletePayment(ctx context.Context, id uuid.UUID) (*Payment, error) {
-	return uc.repo.UpdateStatusInTx(ctx, id, "COMPLETED", func(ctx context.Context, tx TxExecer, p *Payment) error {
-		if p.Status != "PENDING" {
-			return ErrPaymentInvalidTransition
-		}
-		wid := ""
-		if p.WorkflowInstanceID != nil {
-			wid = *p.WorkflowInstanceID
-		}
-		payload := completedPayload{
-			WorkflowInstanceID: wid,
-			Attempt:            p.Attempt,
-			PaymentID:          p.ID.String(),
-			OrderID:            p.OrderID,
-		}
-		_, err := uc.outbox.Publish(ctx, tx, "payment.completed", payload)
-		return err
-	})
+	return uc.transition(ctx, id, "COMPLETED", "", false)
 }
 
 // FailPayment transitions PENDING → FAILED and publishes payment.failed.
 func (uc *PaymentUsecase) FailPayment(ctx context.Context, id uuid.UUID, reasonCode string) (*Payment, error) {
-	return uc.repo.UpdateStatusInTx(ctx, id, "FAILED", func(ctx context.Context, tx TxExecer, p *Payment) error {
-		if p.Status != "PENDING" {
+	return uc.transition(ctx, id, "FAILED", reasonCode, false)
+}
+
+func (uc *PaymentUsecase) transition(ctx context.Context, id uuid.UUID, status, reasonCode string, verified bool) (*Payment, error) {
+	return uc.repo.UpdateStatusInTx(ctx, id, status, func(ctx context.Context, tx TxExecer, p *Payment) error {
+		// An internal-token ledger operation must never settle gateway money.
+		if p.Status != "PENDING" || (p.Provider == StripeTest && !verified) {
 			return ErrPaymentInvalidTransition
 		}
 		wid := ""
 		if p.WorkflowInstanceID != nil {
 			wid = *p.WorkflowInstanceID
+		}
+		if status == "COMPLETED" {
+			payload := completedPayload{
+				WorkflowInstanceID: wid,
+				Attempt:            p.Attempt,
+				PaymentID:          p.ID.String(),
+				OrderID:            p.OrderID,
+			}
+			_, err := uc.outbox.Publish(ctx, tx, "payment.completed", payload)
+			return err
 		}
 		payload := failedPayload{
 			WorkflowInstanceID: wid,

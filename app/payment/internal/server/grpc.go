@@ -4,6 +4,7 @@ import (
 	v1 "gomall/api/payment/v1"
 	"gomall/app/payment/internal/conf"
 	"gomall/app/payment/internal/service"
+	"gomall/pkg/observe"
 	"log/slog"
 
 	"github.com/MicahParks/keyfunc/v3"
@@ -15,7 +16,7 @@ import (
 )
 
 func NewGRPCServer(c *conf.Server, auth *conf.Auth, payment *service.PaymentService, logger *slog.Logger) *grpc.Server {
-	mw := []middleware.Middleware{recovery.Recovery()}
+	mw := []middleware.Middleware{observe.Server(logger), recovery.Recovery()}
 	if auth.JwksURL != "" {
 		jwks, err := keyfunc.NewDefault([]string{auth.JwksURL})
 		if err != nil {

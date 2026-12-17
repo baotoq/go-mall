@@ -30,6 +30,8 @@ type Payment struct {
 	Status string `json:"status,omitempty"`
 	// Provider holds the value of the "provider" field.
 	Provider string `json:"provider,omitempty"`
+	// ProviderIntentID holds the value of the "provider_intent_id" field.
+	ProviderIntentID *string `json:"provider_intent_id,omitempty"`
 	// WorkflowInstanceID holds the value of the "workflow_instance_id" field.
 	WorkflowInstanceID *string `json:"workflow_instance_id,omitempty"`
 	// Attempt holds the value of the "attempt" field.
@@ -48,7 +50,7 @@ func (*Payment) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case payment.FieldAmountCents, payment.FieldAttempt:
 			values[i] = new(sql.NullInt64)
-		case payment.FieldOrderID, payment.FieldUserID, payment.FieldCurrency, payment.FieldStatus, payment.FieldProvider, payment.FieldWorkflowInstanceID:
+		case payment.FieldOrderID, payment.FieldUserID, payment.FieldCurrency, payment.FieldStatus, payment.FieldProvider, payment.FieldProviderIntentID, payment.FieldWorkflowInstanceID:
 			values[i] = new(sql.NullString)
 		case payment.FieldCreatedAt, payment.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -110,6 +112,13 @@ func (_m *Payment) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field provider", values[i])
 			} else if value.Valid {
 				_m.Provider = value.String
+			}
+		case payment.FieldProviderIntentID:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field provider_intent_id", values[i])
+			} else if value.Valid {
+				_m.ProviderIntentID = new(string)
+				*_m.ProviderIntentID = value.String
 			}
 		case payment.FieldWorkflowInstanceID:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -189,6 +198,11 @@ func (_m *Payment) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("provider=")
 	builder.WriteString(_m.Provider)
+	builder.WriteString(", ")
+	if v := _m.ProviderIntentID; v != nil {
+		builder.WriteString("provider_intent_id=")
+		builder.WriteString(*v)
+	}
 	builder.WriteString(", ")
 	if v := _m.WorkflowInstanceID; v != nil {
 		builder.WriteString("workflow_instance_id=")

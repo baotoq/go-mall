@@ -5,6 +5,7 @@ import (
 	"gomall/app/payment/internal/conf"
 	"gomall/app/payment/internal/service"
 	pkgdapr "gomall/pkg/dapr"
+	"gomall/pkg/observe"
 	pkgserver "gomall/pkg/server"
 	"log/slog"
 
@@ -17,7 +18,7 @@ import (
 )
 
 func NewHTTPServer(c *conf.Server, auth *conf.Auth, payment *service.PaymentService, sub *PaymentSubscriber, logger *slog.Logger) *http.Server {
-	mw := []middleware.Middleware{recovery.Recovery()}
+	mw := []middleware.Middleware{observe.Server(logger), recovery.Recovery()}
 	if auth.JwksURL != "" {
 		jwks, err := keyfunc.NewDefault([]string{auth.JwksURL})
 		if err != nil {
@@ -40,7 +41,12 @@ func NewHTTPServer(c *conf.Server, auth *conf.Auth, payment *service.PaymentServ
 	srv := http.NewServer(opts...)
 	v1.RegisterPaymentServiceHTTPServer(srv, payment)
 	srv.HandleFunc("/healthz", pkgserver.Healthz)
+	srv.HandleFunc("/metrics", pkgdapr.LoopbackOnly(sub.inbox.Metrics))
 	srv.HandleFunc("/dapr/subscribe", pkgdapr.LoopbackOnly(pkgdapr.SubscribeHandler(sub.Subscriptions())))
 	sub.Register(srv)
+	observe.AddCollector("outbox", sub.inbox.WriteMetrics)
+	if sub.uc.GatewayEnabled() {
+		srv.HandleFunc("/webhooks/stripe", observe.HTTP(logger, "payment.stripe_webhook", StripeWebhook(sub.uc)))
+	}
 	return srv
 }

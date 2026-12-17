@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -9,6 +10,9 @@ import (
 	"gomall/app/payment/internal/biz"
 	pkgdapr "gomall/pkg/dapr"
 	"gomall/pkg/outbox"
+	"gomall/pkg/refunds"
+
+	"github.com/dapr/go-sdk/service/common"
 
 	kratoshttp "github.com/go-kratos/kratos/v3/transport/http"
 )
@@ -46,6 +50,7 @@ func NewPaymentSubscriber(uc *biz.PaymentUsecase, inbox *outbox.Client, logger *
 // NewHTTPServer aggregates these and registers /dapr/subscribe once.
 func (s *PaymentSubscriber) Subscriptions() []pkgdapr.Subscription {
 	return []pkgdapr.Subscription{
+		{PubsubName: "pubsub", Topic: refunds.Requested, Route: "/dapr/events/refund/requested"},
 		{PubsubName: "pubsub", Topic: "payment.requested", Route: "/dapr/events/payment/requested"},
 	}
 }
@@ -54,6 +59,9 @@ func (s *PaymentSubscriber) Subscriptions() []pkgdapr.Subscription {
 // with LoopbackOnly so only the sidecar (127.0.0.1) can call it.
 // Called from NewHTTPServer before the server starts.
 func (s *PaymentSubscriber) Register(srv *kratoshttp.Server) {
+	// The refund journal acts as a durable inbox keyed by the return ID.
+	// Do not hold a SQL inbox transaction over a provider network call.
+	srv.HandleFunc("/dapr/events/refund/requested", pkgdapr.LoopbackOnly(pkgdapr.TopicHandler(s.handleRefund)))
 	handler := s.inbox.Subscribe("payment.requested", outbox.TypedHandler(s.handlePaymentRequested))
 	srv.HandleFunc("/dapr/events/payment/requested", pkgdapr.LoopbackOnly(pkgdapr.TopicHandler(handler)))
 }
@@ -64,16 +72,17 @@ func (s *PaymentSubscriber) handlePaymentRequested(ctx context.Context, evt paym
 		return nil
 	}
 
-	_, err := s.uc.GetByWorkflowAndAttempt(ctx, evt.WorkflowInstanceID, evt.Attempt)
+	payment, err := s.uc.GetByWorkflowAndAttempt(ctx, evt.WorkflowInstanceID, evt.Attempt)
 	if err == nil {
-		s.log.Info(fmt.Sprintf("payment subscriber: duplicate delivery workflow=%s attempt=%d, ACK", evt.WorkflowInstanceID, evt.Attempt))
-		return nil
+		// A prior submission may have timed out before the intent ID was bound.
+		// Resume only from the stored payment, never from redelivered amounts.
+		return s.uc.SubmitIntent(ctx, payment)
 	}
 	if !errors.Is(err, biz.ErrPaymentNotFound) {
 		return fmt.Errorf("payment subscriber: idempotency check: %w", err)
 	}
 
-	_, err = s.uc.CreateFromWorkflow(ctx, biz.CreatePaymentInput{
+	payment, err = s.uc.CreateFromWorkflow(ctx, biz.CreatePaymentInput{
 		OrderID:            evt.OrderID,
 		UserID:             evt.UserID,
 		AmountCents:        evt.Amount,
@@ -85,5 +94,21 @@ func (s *PaymentSubscriber) handlePaymentRequested(ctx context.Context, evt paym
 	if err != nil {
 		return fmt.Errorf("payment subscriber: create from workflow: %w", err)
 	}
-	return nil
+	return s.uc.SubmitIntent(ctx, payment)
+}
+
+func (s *PaymentSubscriber) handleRefund(ctx context.Context, e *common.TopicEvent) (bool, error) {
+	var r refunds.Request
+	if e.ID == "" || e.Topic != refunds.Requested || json.Unmarshal(e.RawData, &r) != nil || !r.Valid() {
+		return false, biz.ErrPaymentCannotRefund
+	}
+	err := s.uc.RefundReturn(ctx, r)
+	if errors.Is(err, biz.ErrPaymentCannotRefund) {
+		return false, err
+	}
+	if err != nil {
+		s.log.Warn("refund pending reconciliation", "return_id", r.ReturnID)
+		return true, err
+	}
+	return false, nil
 }
