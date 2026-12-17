@@ -295,6 +295,7 @@ test("checkout retains the cart when the response is lost after the order commit
   const { userId, product, token } = await openCheckout(page, request);
   const fault = join(dirname(await ownedApphost()), "drop-order-response");
   await writeFile(fault, userId, { mode: 0o600 });
+  let firstOrderId: string | undefined;
   try {
     await expectCheckoutError(page);
     const response = await request.get(`${orderURL}/v1/orders`, {
@@ -304,7 +305,9 @@ test("checkout retains the cart when the response is lost after the order commit
       },
     });
     await expect(response).toBeOK();
-    expect(await response.json()).toMatchObject({
+    const firstOrders = await response.json();
+    firstOrderId = firstOrders.orders?.[0]?.id;
+    expect(firstOrders).toMatchObject({
       total: 1,
       orders: [
         expect.objectContaining({
@@ -319,4 +322,23 @@ test("checkout retains the cart when the response is lost after the order commit
   } finally {
     await rm(fault, { force: true });
   }
+
+  if (process.env.GOMALL_E2E_CHECKOUT_RETRY !== "1") return;
+  expect(firstOrderId, "original order ID after the lost reply").toBeTruthy();
+
+  await page.getByRole("button", { name: "Place order" }).click();
+  await expect(page).toHaveURL(/\/checkout\/success\?id=/);
+  const retryOrderId = new URL(page.url()).searchParams.get("id");
+  const afterRetry = await request.get(`${orderURL}/v1/orders`, {
+    headers: {
+      Accept: "application/protojson",
+      Authorization: `Bearer ${token}`,
+    },
+  });
+  await expect(afterRetry).toBeOK();
+  const orders = await afterRetry.json();
+  expect({ orderId: retryOrderId, total: orders.total }).toEqual({
+    orderId: firstOrderId,
+    total: 1,
+  });
 });
