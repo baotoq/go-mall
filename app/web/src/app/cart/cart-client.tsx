@@ -7,7 +7,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useCartStore } from "@/store/cart";
 
-export function CartClient() {
+export function CartClient({ guest = false }: { guest?: boolean }) {
   const { items, isLoading, removeItem, updateQuantity, loadCart } =
     useCartStore();
 
@@ -74,7 +74,8 @@ export function CartClient() {
         </Link>
 
         <h1 className="text-3xl font-bold mb-8">
-          Cart ({itemCount} item{itemCount !== 1 ? "s" : ""})
+          {guest ? "Guest cart" : "Cart"} ({itemCount} item
+          {itemCount !== 1 ? "s" : ""})
         </h1>
 
         <div className="space-y-4 mb-8">
@@ -159,11 +160,17 @@ export function CartClient() {
             <span>Total</span>
             <span>${subtotal.toFixed(2)}</span>
           </div>
+          {guest && (
+            <p className="text-sm text-muted-foreground">
+              This cart stays in this tab. Sign in and add these items to your
+              account cart to check out.
+            </p>
+          )}
           <Link
-            href="/checkout"
+            href={guest ? "/signin?callbackUrl=/cart" : "/checkout"}
             className={cn(buttonVariants({ size: "lg" }), "w-full")}
           >
-            Checkout
+            {guest ? "Sign in" : "Checkout"}
           </Link>
         </div>
       </div>

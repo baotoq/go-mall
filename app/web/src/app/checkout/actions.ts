@@ -17,7 +17,7 @@ export async function placeOrder(cartSessionId: string) {
   if (!z.uuid().safeParse(cartSessionId).success) {
     return { error: "Your cart is empty." };
   }
-  const cart = await getCart(cartSessionId);
+  const cart = await getCart(cartSessionId, token);
   if (!cart?.items.length) {
     return { error: "Your cart is empty or temporarily unavailable." };
   }

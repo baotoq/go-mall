@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useCartStore } from "@/store/cart";
 
 beforeEach(() => {
-  useCartStore.setState({ items: [], isLoading: true });
+  useCartStore.setState({
+    items: [],
+    isLoading: true,
+    shopper: { id: "owner", token: "token" },
+  });
   localStorage.setItem("cart_session_id", "test-session-id");
 });
 

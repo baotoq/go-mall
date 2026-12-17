@@ -109,12 +109,18 @@ function mapCart(raw: Record<string, unknown>): CartData {
   };
 }
 
-export async function getCart(sessionId: string): Promise<CartData | null> {
+export async function getCart(
+  sessionId: string,
+  token: string,
+): Promise<CartData | null> {
   try {
-    const res = await fetch(`${CART_API_URL}/v1/carts/${sessionId}`, {
-      cache: "no-store",
-      headers: { Accept: PROTOBUF_JSON },
-    });
+    const res = await fetch(
+      `${CART_API_URL}/v1/carts/${encodeURIComponent(sessionId)}`,
+      {
+        cache: "no-store",
+        headers: { Accept: PROTOBUF_JSON, Authorization: `Bearer ${token}` },
+      },
+    );
     if (!res.ok) return null;
     return mapCart(await res.json());
   } catch {
@@ -132,20 +138,28 @@ export async function addCartItem(
     imageUrl: string;
     quantity: number;
   },
+  token: string,
 ): Promise<CartData | null> {
   try {
-    const res = await fetch(`${CART_API_URL}/v1/carts/${sessionId}/items`, {
-      method: "POST",
-      headers: { Accept: PROTOBUF_JSON, "Content-Type": PROTOBUF_JSON },
-      body: JSON.stringify({
-        product_id: item.productId,
-        name: item.name,
-        price_cents: item.priceCents,
-        currency: item.currency,
-        image_url: item.imageUrl,
-        quantity: item.quantity,
-      }),
-    });
+    const res = await fetch(
+      `${CART_API_URL}/v1/carts/${encodeURIComponent(sessionId)}/items`,
+      {
+        method: "POST",
+        headers: {
+          Accept: PROTOBUF_JSON,
+          Authorization: `Bearer ${token}`,
+          "Content-Type": PROTOBUF_JSON,
+        },
+        body: JSON.stringify({
+          product_id: item.productId,
+          name: item.name,
+          price_cents: item.priceCents,
+          currency: item.currency,
+          image_url: item.imageUrl,
+          quantity: item.quantity,
+        }),
+      },
+    );
     if (!res.ok) return null;
     return mapCart(await res.json());
   } catch {
@@ -157,13 +171,18 @@ export async function updateCartItem(
   sessionId: string,
   productId: string,
   quantity: number,
+  token: string,
 ): Promise<CartData | null> {
   try {
     const res = await fetch(
-      `${CART_API_URL}/v1/carts/${sessionId}/items/${productId}`,
+      `${CART_API_URL}/v1/carts/${encodeURIComponent(sessionId)}/items/${encodeURIComponent(productId)}`,
       {
         method: "PUT",
-        headers: { Accept: PROTOBUF_JSON, "Content-Type": PROTOBUF_JSON },
+        headers: {
+          Accept: PROTOBUF_JSON,
+          Authorization: `Bearer ${token}`,
+          "Content-Type": PROTOBUF_JSON,
+        },
         body: JSON.stringify({ quantity }),
       },
     );
@@ -177,11 +196,15 @@ export async function updateCartItem(
 export async function removeCartItem(
   sessionId: string,
   productId: string,
+  token: string,
 ): Promise<CartData | null> {
   try {
     const res = await fetch(
-      `${CART_API_URL}/v1/carts/${sessionId}/items/${productId}`,
-      { method: "DELETE", headers: { Accept: PROTOBUF_JSON } },
+      `${CART_API_URL}/v1/carts/${encodeURIComponent(sessionId)}/items/${encodeURIComponent(productId)}`,
+      {
+        method: "DELETE",
+        headers: { Accept: PROTOBUF_JSON, Authorization: `Bearer ${token}` },
+      },
     );
     if (!res.ok) return null;
     return mapCart(await res.json());
@@ -190,9 +213,15 @@ export async function removeCartItem(
   }
 }
 
-export async function clearCart(sessionId: string): Promise<void> {
+export async function clearCart(
+  sessionId: string,
+  token: string,
+): Promise<void> {
   try {
-    await fetch(`${CART_API_URL}/v1/carts/${sessionId}`, { method: "DELETE" });
+    await fetch(`${CART_API_URL}/v1/carts/${encodeURIComponent(sessionId)}`, {
+      method: "DELETE",
+      headers: { Accept: PROTOBUF_JSON, Authorization: `Bearer ${token}` },
+    });
   } catch {}
 }
 
