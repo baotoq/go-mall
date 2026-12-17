@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"log"
 	"os"
 	"os/exec"
@@ -45,13 +46,18 @@ func main() {
 	}
 	port := func(base int) int { return base + offset }
 	loopback := func(base int) string { return "127.0.0.1:" + strconv.Itoa(port(base)) }
+	temporalProfile := ownedE2E && profile == "temporal"
 	components := "./dapr/components"
-	if offset != 0 {
+	if offset != 0 || temporalProfile {
 		dir, err := os.MkdirTemp("", "gomall-dapr-e2e-")
 		if err != nil {
 			log.Fatal(err)
 		}
 		defer os.RemoveAll(dir)
+		components = filepath.Join(dir, "components")
+		if err := os.Mkdir(components, 0700); err != nil {
+			log.Fatal(err)
+		}
 		secrets := filepath.Join(dir, "dev-secrets.json")
 		for src, replacement := range map[string]*strings.Replacer{
 			"./dapr/dev-secrets.json":              strings.NewReplacer("127.0.0.1:5432", loopback(5432), "127.0.0.1:8080", loopback(8080)),
@@ -63,14 +69,35 @@ func main() {
 			if err != nil {
 				log.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(dir, filepath.Base(src)), []byte(replacement.Replace(string(data))), 0600); err != nil {
+			text := replacement.Replace(string(data))
+			if temporalProfile && src == "./dapr/dev-secrets.json" {
+				var secrets struct {
+					Secrets map[string]string `json:"secrets"`
+				}
+				if err := json.Unmarshal([]byte(text), &secrets); err != nil || secrets.Secrets == nil {
+					log.Fatal("invalid isolated E2E secretstore file")
+				}
+				for _, service := range []string{"order", "payment", "catalog"} {
+					secrets.Secrets[strings.ToUpper(service)+"_DATABASE_CONNECTION_STRING"] =
+						"postgres://mall:mall@" + loopback(5432) + "/" + service + "-pilot?sslmode=disable"
+				}
+				encoded, err := json.Marshal(secrets)
+				if err != nil {
+					log.Fatal(err)
+				}
+				text = string(encoded)
+			}
+			destination := filepath.Join(components, filepath.Base(src))
+			if src == "./dapr/dev-secrets.json" {
+				destination = secrets
+			}
+			if err := os.WriteFile(destination, []byte(text), 0600); err != nil {
 				log.Fatal(err)
 			}
 		}
-		components = dir
 	}
 	orderConfig := "./app/order/configs"
-	if profile == "saga" || profile == "recovery" {
+	if profile == "saga" || profile == "recovery" || temporalProfile {
 		dir, err := os.MkdirTemp("", "gomall-order-e2e-")
 		if err != nil {
 			log.Fatal(err)
@@ -213,12 +240,19 @@ func main() {
 		if svc.dedicatedDB {
 			app.WaitFor(postgres.AddDatabase(svc.name+"-db")).
 				WithEnvironment("KEYCLOAK_INTERNAL_URL", keycloak.GetEndpoint("http"))
+		} else if temporalProfile && svc.name != "cart" {
+			app.WaitFor(postgres.AddDatabase(svc.name + "-pilot"))
 		} else {
 			// Keep the original fixture DB for legacy service recovery tests.
 			app.WaitFor(mall)
 		}
 		switch svc.name {
 		case "catalog":
+			if ownedE2E {
+				app.WithEnvironment("CATALOG_DETAIL_CACHE_TTL", "30s").
+					WithEnvironment("GOMALL_METRICS_ADDR", loopback(20001)).
+					WithEnvironment("GOMALL_OTLP_ENDPOINT", "")
+			}
 			fixtures := "0"
 			if ownedE2E {
 				fixtures = "1"
@@ -228,6 +262,10 @@ func main() {
 			// Local fixture stack uses PostgreSQL; don't inherit a remote index.
 			app.WithEnvironment("MEILISEARCH_URL", "").
 				WithEnvironment("MEILISEARCH_API_KEY", "")
+		case "payment":
+			if ownedE2E {
+				app.WithEnvironment("PAYMENT_GATEWAY", "ledger")
+			}
 		case "reviews", "returns":
 			app.WithEnvironment("ORDER_GRPC_ADDR", loopback(9004)).WaitFor(apps["order"])
 		case "identity":
@@ -240,6 +278,31 @@ func main() {
 				WithEnvironment("NOTIFICATION_ENABLE_WEBHOOK", "false")
 		}
 		if svc.name == "order" {
+			if ownedE2E {
+				engine := "dapr"
+				if temporalProfile {
+					engine = "temporal"
+					endpoint := os.Getenv("GOMALL_E2E_TEMPORAL_ADDR")
+					if endpoint != loopback(7233) {
+						log.Fatal("temporal E2E needs the owned loopback Temporal server")
+					}
+					app.WithEnvironment("GOMALL_TEMPORAL_ADDRESS", endpoint).
+						WithEnvironment("GOMALL_TEMPORAL_NAMESPACE", "gomall-e2e").
+						WithEnvironment("GOMALL_TEMPORAL_TASK_QUEUE", "gomall-e2e-checkout")
+				}
+				tax, shipping, currency, rates := "", "", "", ""
+				if profile == "pricing" {
+					tax, shipping, currency, rates = "1000", "400", "USD", os.Getenv("GOMALL_E2E_FIXED_RATES")
+					if rates == "" {
+						log.Fatal("pricing E2E needs isolated fixed rates")
+					}
+				}
+				app.WithEnvironment("GOMALL_CHECKOUT_ENGINE", engine).
+					WithEnvironment("ORDER_TAX_BPS", tax).
+					WithEnvironment("ORDER_SHIPPING_CENTS", shipping).
+					WithEnvironment("ORDER_SHIPPING_CURRENCY", currency).
+					WithEnvironment("ORDER_FX_RATES_JSON", rates)
+			}
 			app.WithEnvironment("CATALOG_GRPC_ADDR", loopback(9001)).
 				WithEnvironment("KEYCLOAK_INTERNAL_URL", keycloak.GetEndpoint("http")).
 				WaitFor(apps["catalog"])
@@ -303,6 +366,12 @@ func main() {
 		WaitFor(apps["recommendation"]).
 		WaitFor(apps["returns"])
 
+	if ownedE2E {
+		web.WithEnvironment("GOMALL_E2E_OWNED_STACK", "1").
+			WithEnvironment("GOMALL_FLAGS_FILE", os.Getenv("GOMALL_E2E_FLAGS_FILE")).
+			WithEnvironment("GOMALL_FLAG_ENV", "test").
+			WithEnvironment("GOMALL_FLAGS_ROLLOUT_KEY", "")
+	}
 	if reporting, ok := apps["reporting"]; ok {
 		web.WithEnvironment("REPORTING_API_URL", reporting.GetEndpoint("http")).WaitFor(reporting)
 	}

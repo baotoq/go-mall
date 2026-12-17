@@ -12,19 +12,28 @@ import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { orderProxy } from "./order-proxy.mjs";
+import { startTemporal } from "./temporal.mjs";
 
 const deploy = resolve(
   dirname(fileURLToPath(import.meta.url)),
   "../../../deploy",
 );
 const original = join(deploy, "aspire");
-const temporary = await mkdtemp(join(deploy, ".e2e-"));
 const offset = Number(process.env.GOMALL_E2E_PORT_OFFSET ?? 0);
+if (!Number.isSafeInteger(offset) || offset < 0 || offset > 40000) {
+  throw new Error("Invalid GOMALL_E2E_PORT_OFFSET");
+}
+const temporary = await mkdtemp(join(deploy, ".e2e-"));
 const apphost = join(temporary, "apphost.go");
 const realmFile = join(temporary, "realm.json");
+const flagsFile = join(temporary, "flags.json");
 
 let proxy;
+let temporal;
 try {
+  if (process.env.GOMALL_E2E_PROFILE === "temporal") {
+    temporal = await startTemporal(7233 + offset, temporary);
+  }
   if (process.env.GOMALL_E2E_PROFILE === "recovery") {
     proxy = await orderProxy(
       8004 + offset,
@@ -47,19 +56,45 @@ try {
   const realm = JSON.parse(
     await readFile(join(deploy, "keycloak", "realm-export.json"), "utf8"),
   );
-  realm.users.push({
-    username: "catalog-e2e@example.invalid",
-    email: "catalog-e2e@example.invalid",
-    enabled: true,
-    emailVerified: true,
-    realmRoles: ["gomall-admin", "catalog-admin"],
-    credentials: [{ type: "password", value: password, temporary: false }],
-  });
+  realm.users.push(
+    {
+      username: "catalog-e2e@example.invalid",
+      email: "catalog-e2e@example.invalid",
+      firstName: "Catalog",
+      lastName: "Fixture",
+      enabled: true,
+      emailVerified: true,
+      realmRoles: ["gomall-admin", "catalog-admin"],
+      credentials: [{ type: "password", value: password, temporary: false }],
+    },
+    {
+      username: "ops-e2e@example.invalid",
+      email: "ops-e2e@example.invalid",
+      firstName: "Commerce",
+      lastName: "Fixture",
+      enabled: true,
+      emailVerified: true,
+      realmRoles: [
+        "gomall-admin",
+        "order-admin",
+        "shipping-admin",
+        "review-moderator",
+        "returns-admin",
+        "promotion-admin",
+        "reporting-admin",
+      ],
+      credentials: [{ type: "password", value: password, temporary: false }],
+    },
+  );
   await Promise.all([
     copyFile(join(original, "apphost.go"), apphost),
-    // The containing mkdtemp directory is private. Keycloak runs as a
-    // different UID and must be able to read its read-only bind mount.
+    // The parent is private; the file must be readable by the container UID.
     writeFile(realmFile, JSON.stringify(realm), { mode: 0o644 }),
+    writeFile(
+      flagsFile,
+      JSON.stringify({ version: 1, environment: "test", flags: {} }),
+      { mode: 0o600 },
+    ),
     copyFile(join(original, "go.mod"), join(temporary, "go.mod")),
     symlink(join(original, "dapr"), join(temporary, "dapr"), "dir"),
     writeFile(join(temporary, "aspire.config.json"), JSON.stringify(config)),
@@ -71,6 +106,26 @@ try {
   }
 
   const cli = process.env.ASPIRE || "aspire";
+  const now = Date.now();
+  const fixedRates = JSON.stringify(
+    [
+      {
+        display_currency: "EUR",
+        effective_at: new Date(now - 60_000),
+        expires_at: new Date(now + 3_600_000),
+      },
+      {
+        display_currency: "JPY",
+        effective_at: new Date(now - 3_600_000),
+        expires_at: new Date(now - 60_000),
+      },
+    ].map((rate) => ({
+      base_currency: "USD",
+      numerator: 3,
+      denominator: 4,
+      ...rate,
+    })),
+  );
   const aspire = spawn(
     cli,
     ["run", "--apphost", apphost, "--non-interactive", "--nologo"],
@@ -84,8 +139,13 @@ try {
         NEXT_TELEMETRY_DISABLED: "1",
         GOMALL_E2E_OWNED_STACK: "1",
         GOMALL_E2E_REALM_FILE: realmFile,
+        GOMALL_E2E_FLAGS_FILE: flagsFile,
         GOMALL_E2E_CATALOG_OPERATOR_PASSWORD: "",
         GOMALL_E2E_ORDER_PROXY_URL: proxy?.url ?? "",
+        GOMALL_E2E_TEMPORAL_ADDR: temporal?.address ?? "",
+        GOMALL_LOCAL_GATEWAY: "1",
+        GOMALL_E2E_FIXED_RATES: fixedRates,
+        GOMALL_LOCAL_REPORTING: "1",
       },
     },
   );
@@ -104,6 +164,7 @@ try {
   if (stopping) await waitForPortsToClose();
 } finally {
   proxy?.close();
+  await temporal?.stop();
   await rm(temporary, { recursive: true, force: true });
   if (process.env.GOMALL_E2E_CONTROL_FILE) {
     await rm(process.env.GOMALL_E2E_CONTROL_FILE, { force: true });
@@ -160,8 +221,11 @@ async function waitForPortsToClose() {
     15019,
     19129,
     20115,
-    ...(process.env.GOMALL_LOCAL_GATEWAY === "1" ? [8017] : []),
-    ...(process.env.GOMALL_LOCAL_REPORTING === "1" ? [8024, 13524, 15024] : []),
+    8017,
+    8024,
+    13524,
+    15024,
+    20001,
     ...(process.env.GOMALL_LOCAL_METRICS === "1"
       ? [20001, 20002, 20003, 20004]
       : []),

@@ -171,8 +171,10 @@ test-e2e:
 test-e2e-smoke:
 	ASPIRE="$(ASPIRE)" GOMALL_E2E_PROFILE=default npm --prefix app/web run test:e2e -- --grep @smoke
 
-# run the default, saga, and recovery E2E profiles sequentially
+# run the default, saga, recovery, Temporal and pricing E2E profiles sequentially
 test-e2e-full:
 	ASPIRE="$(ASPIRE)" GOMALL_E2E_PROFILE=default npm --prefix app/web run test:e2e
 	ASPIRE="$(ASPIRE)" GOMALL_E2E_PROFILE=saga npm --prefix app/web run test:e2e
 	ASPIRE="$(ASPIRE)" GOMALL_E2E_PROFILE=recovery npm --prefix app/web run test:e2e
+	ASPIRE="$(ASPIRE)" GOMALL_E2E_PROFILE=temporal npm --prefix app/web run test:e2e
+	ASPIRE="$(ASPIRE)" GOMALL_E2E_PROFILE=pricing npm --prefix app/web run test:e2e

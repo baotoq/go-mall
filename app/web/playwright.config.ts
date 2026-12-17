@@ -5,15 +5,15 @@ import { defineConfig, devices } from "@playwright/test";
 import { webURL } from "./e2e/fixtures";
 
 const profile = process.env.GOMALL_E2E_PROFILE || "default";
-if (!["default", "saga", "recovery"].includes(profile)) {
+if (!["default", "saga", "recovery", "temporal", "pricing"].includes(profile)) {
   throw new Error(`Unknown E2E profile ${profile}`);
 }
 if (
-  profile === "recovery" &&
+  ["recovery", "temporal", "pricing"].includes(profile) &&
   process.env.GOMALL_E2E_USE_RUNNING_STACK === "1"
 ) {
   throw new Error(
-    "The recovery profile requires a Playwright-managed Aspire stack",
+    "The selected profile requires a Playwright-managed Aspire stack",
   );
 }
 
@@ -35,7 +35,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: 0,
-  workers: profile === "recovery" ? 1 : 2,
+  workers: profile === "default" ? 2 : 1,
   reporter: process.env.CI
     ? [
         ["list"],
@@ -47,6 +47,9 @@ export default defineConfig({
     : "list",
   use: {
     baseURL: webURL,
+    launchOptions: {
+      executablePath: process.env.GOMALL_E2E_CHROMIUM,
+    },
   },
   projects: running
     ? [{ name: "running-stack", testMatch: /running-stack\.spec\.ts$/ }]
@@ -54,7 +57,8 @@ export default defineConfig({
       ? [
           {
             name: "chromium",
-            testIgnore: /(?:-api|grpc|saga|recovery|running-stack)\.spec\.ts$/,
+            testIgnore:
+              /(?:-api|grpc|saga|fulfillment|price-policy|recovery|running-stack)\.spec\.ts$/,
             use: { ...devices["Desktop Chrome"], trace: "retain-on-failure" },
           },
           { name: "api", testMatch: /(?:-api|grpc)\.spec\.ts$/ },
@@ -64,7 +68,11 @@ export default defineConfig({
             name: profile,
             use: profile === "recovery" ? { ...devices["Desktop Chrome"] } : {},
             testMatch:
-              profile === "saga" ? /saga\.spec\.ts$/ : /recovery\.spec\.ts$/,
+              profile === "pricing"
+                ? /price-policy\.spec\.ts$/
+                : profile !== "recovery"
+                  ? /(?:saga|fulfillment)\.spec\.ts$/
+                  : /recovery\.spec\.ts$/,
           },
         ],
   webServer:

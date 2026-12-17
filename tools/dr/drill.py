@@ -103,7 +103,7 @@ class Cluster:
             f.write("\n" + "\n".join(lines) + "\n")
 
     def start(self):
-        # Cluster roots are generated in /tmp; do not accept listeners,
+        # Cluster roots are generated in a private temporary directory; never accept listeners,
         # database names, config paths or libpq arguments from the caller.
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as reserve:
             reserve.bind(("127.0.0.1", 0))
@@ -186,7 +186,12 @@ def require(test, detail):
 def execute(folder):
     started = time.monotonic()
     tools = Tools(folder)
-    with tempfile.TemporaryDirectory(prefix="gomall-dr-", dir="/tmp") as parent:
+    scratch = Path(tempfile.gettempdir()).resolve()
+    # This path is embedded in a PostgreSQL command interpreted by a shell.
+    # Accept only literal path components and create a new private child.
+    if not re.fullmatch(r"/[A-Za-z0-9_./-]+", str(scratch)):
+        raise RuntimeError("use a local temporary directory with simple path components")
+    with tempfile.TemporaryDirectory(prefix="gomall-dr-", dir=scratch) as parent:
         root = Path(parent)
         archive = root / "wal"
         archive.mkdir(mode=0o700)
