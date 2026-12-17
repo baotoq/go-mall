@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
 import { Suspense, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 function SignInForm() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const callbackUrl = searchParams.get("callbackUrl") ?? "/";
   const [error, setError] = useState<string | null>(null);
@@ -34,8 +33,24 @@ function SignInForm() {
       return;
     }
 
-    router.push(callbackUrl);
-    router.refresh();
+    // Read the newly-issued session on a fresh page load. Refreshing
+    // immediately after a client-side push can cancel that navigation.
+    const home = new URL("/", window.location.origin);
+    let target = home;
+    try {
+      const requested = new URL(callbackUrl, home);
+      if (
+        requested.origin === home.origin &&
+        requested.protocol === home.protocol &&
+        !requested.username &&
+        !requested.password
+      ) {
+        target = requested;
+      }
+    } catch {
+      // A malformed callback should not block a successful sign-in.
+    }
+    window.location.replace(target.href);
   }
 
   return (
