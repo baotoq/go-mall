@@ -34,7 +34,11 @@ export default async function Page({
         {order ? (
           <>
             <div className="text-center space-y-2">
-              <h1 className="text-3xl font-bold">Order placed!</h1>
+              <h1 className="text-3xl font-bold">
+                {order.status === "CANCELLED"
+                  ? "Order cancelled"
+                  : "Order placed!"}
+              </h1>
               <p className="text-muted-foreground text-sm">Order #{order.id}</p>
             </div>
             <dl className="rounded-xl border bg-card p-6 space-y-2">

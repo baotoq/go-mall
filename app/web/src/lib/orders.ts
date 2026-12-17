@@ -20,6 +20,7 @@ export const orderReceiptSchema = z
   .object({
     id: z.uuid(),
     userId: z.string(),
+    status: z.string().optional(),
     totalCents: z.coerce.number().int().nonnegative(),
     subtotalCents: z.coerce.number().int().nonnegative().optional(),
     discountCents: z.coerce.number().int().nonnegative().default(0),

@@ -152,6 +152,19 @@ func (r *orderRepo) ListByUser(ctx context.Context, userID, status string, page,
 	return result, total, nil
 }
 
+func (r *orderRepo) ListExpiredManualOrderIDs(ctx context.Context, cutoff time.Time, limit int) ([]uuid.UUID, error) {
+	return r.data.db.Order.Query().
+		Where(
+			entorder.Status("PENDING"),
+			entorder.CreatedAtLTE(cutoff),
+			entorder.Or(entorder.WorkflowInstanceIDIsNil(), entorder.WorkflowInstanceID("")),
+			entorder.Or(entorder.PaymentIDIsNil(), entorder.PaymentID("")),
+		).
+		Order(entorder.ByCreatedAt(), entorder.ByID()).
+		Limit(limit).
+		IDs(ctx)
+}
+
 func (r *orderRepo) RecordReservation(ctx context.Context, id uuid.UUID) error {
 	_, err := r.data.db.Order.Update().Where(entorder.ID(id), entorder.Status("PENDING"), entorder.StockReserved(false)).SetStockReserved(true).Save(ctx)
 	return err

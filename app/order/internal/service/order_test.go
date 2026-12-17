@@ -76,6 +76,19 @@ func (r *stubOrderRepo) ListByUser(_ context.Context, userID, status string, _, 
 	return out, len(out), nil
 }
 
+func (r *stubOrderRepo) ListExpiredManualOrderIDs(_ context.Context, cutoff time.Time, limit int) ([]uuid.UUID, error) {
+	var ids []uuid.UUID
+	for id, order := range r.orders {
+		if order.Status == "PENDING" && order.WorkflowInstanceID == "" && order.PaymentID == "" && !order.CreatedAt.After(cutoff) {
+			ids = append(ids, id)
+			if len(ids) == limit {
+				break
+			}
+		}
+	}
+	return ids, nil
+}
+
 func (r *stubOrderRepo) RecordReservation(_ context.Context, id uuid.UUID) error {
 	r.orders[id].StockReserved = true
 	return nil

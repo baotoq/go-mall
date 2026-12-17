@@ -40,8 +40,8 @@ func init() {
 	flag.StringVar(&flagconf, "conf", "../../configs", "config path, eg: -conf config.yaml")
 }
 
-func newApp(logger *slog.Logger, gs *grpc.Server, hs *http.Server, ob *outbox.Client, ww *server.WorkflowWorker, ps *biz.PurgeService, rs *biz.ReconciliationService, clients *biz.WorkflowClients) *kratos.App {
-	servers := []transport.Server{hs, gs, ww}
+func newApp(logger *slog.Logger, gs *grpc.Server, hs *http.Server, ob *outbox.Client, ww *server.WorkflowWorker, ps *biz.PurgeService, rs *biz.ReconciliationService, clients *biz.WorkflowClients, expiry *server.ManualOrderExpiry) *kratos.App {
+	servers := []transport.Server{hs, gs, ww, expiry}
 	if clients.Temporal == nil {
 		servers = append(servers, ps)
 	}

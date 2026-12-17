@@ -46,6 +46,7 @@ func (Order) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("user_id"),
 		index.Fields("status"),
+		index.Fields("status", "created_at", "id"),
 		index.Fields("user_id", "created_at", "id").Annotations(entsql.DescColumns("created_at", "id")),
 		index.Fields("user_id", "status", "created_at", "id").Annotations(entsql.DescColumns("created_at", "id")),
 		index.Fields("workflow_instance_id").Unique(),

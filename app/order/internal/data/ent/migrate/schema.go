@@ -84,6 +84,11 @@ var (
 				Columns: []*schema.Column{OrdersColumns[7]},
 			},
 			{
+				Name:    "order_status_created_at_id",
+				Unique:  false,
+				Columns: []*schema.Column{OrdersColumns[7], OrdersColumns[11], OrdersColumns[0]},
+			},
+			{
 				Name:    "order_user_id_created_at_id",
 				Unique:  false,
 				Columns: []*schema.Column{OrdersColumns[1], OrdersColumns[11], OrdersColumns[0]},

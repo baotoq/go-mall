@@ -29,6 +29,12 @@ transitions. Only a reserved checkout with a durable payment ID publishes
 reconciliation before fulfillment. Only the workflow cancels a pending checkout, since payment may already
 be in flight. Replaying a cancellation does not create a second release.
 
+Unpaid manual orders expire 30 minutes after creation. Order checks at startup
+and every minute, including for existing pending orders. Expiry cancels the
+order and queues stock release in the same transaction, even if Catalog has
+yet to receive `order.created`. Orders with a linked payment and orders owned
+by Dapr or Temporal follow their existing lifecycle.
+
 ### Rollout and reconciliation
 
 - Deploy the additive `orders.stock_reserved` migration first. Old rows default

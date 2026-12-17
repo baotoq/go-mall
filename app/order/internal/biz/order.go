@@ -85,6 +85,7 @@ type OrderRepo interface {
 	ListByUser(ctx context.Context, userID, status string, page, pageSize int) ([]*Order, int, error)
 	// Transition atomically checks the previous status and commits the optional outbox event.
 	Transition(ctx context.Context, id uuid.UUID, from, to string, emit func(TxExecer) error) (*Order, error)
+	ListExpiredManualOrderIDs(ctx context.Context, cutoff time.Time, limit int) ([]uuid.UUID, error)
 	RecordReservation(ctx context.Context, id uuid.UUID) error
 	MarkPaid(ctx context.Context, id uuid.UUID, paymentID string, emit func(TxExecer) error) (*Order, error)
 	// RunInTx executes fn inside a new database transaction. Used by saga

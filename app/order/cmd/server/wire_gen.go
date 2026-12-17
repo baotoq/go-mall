@@ -121,7 +121,8 @@ func wireApp(confServer *conf.Server, confData *conf.Data, saga *conf.Saga, logg
 	purgeService := biz.NewPurgeService(workflowClient, completedWorkflowRepo, saga, logger)
 	reconciliationRepo := data.NewReconciliationRepo(dataData)
 	reconciliationService := biz.NewReconciliationService(reconciliationRepo, saga, logger)
-	app := newApp(logger, grpcServer, httpServer, outboxClient, workflowWorker, purgeService, reconciliationService, workflowClients)
+	manualOrderExpiry := server.NewManualOrderExpiry(orderUsecase, logger)
+	app := newApp(logger, grpcServer, httpServer, outboxClient, workflowWorker, purgeService, reconciliationService, workflowClients, manualOrderExpiry)
 	return app, func() {
 		cleanup7()
 		cleanup6()

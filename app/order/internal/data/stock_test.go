@@ -10,6 +10,9 @@ import (
 	"os"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -153,4 +156,84 @@ func TestMarkPaid_ConfirmationOutbox_rollbackAndReplay(t *testing.T) {
 	assert.Equal(t, 1, count)
 	require.NoError(t, db.QueryRowContext(ctx, "SELECT count(*) FROM gomall_audit WHERE resource_id=$1 AND action='order.transition' AND next_status='PAID' AND actor_ref='service:order'", row.ID).Scan(&count))
 	assert.Equal(t, 1, count)
+}
+
+func TestExpireManualOrders_StaleUnpaidOrders_cancelAndReleaseOnce(t *testing.T) {
+	// Arrange
+	ctx := context.Background()
+	dsn := os.Getenv("TEST_DSN")
+	require.NotEmpty(t, dsn, "this integration test requires a disposable PostgreSQL database")
+	db, err := sql.Open("postgres", dsn)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	ob, err := outbox.New(db, nil, outbox.DefaultConfig(), slog.Default())
+	require.NoError(t, err)
+	store, cleanup, err := data.NewData(db, ob, slog.Default())
+	require.NoError(t, err)
+	t.Cleanup(cleanup)
+	repo := data.NewOrderRepo(store, slog.Default())
+	orders := biz.NewOrderUsecase(repo, data.NewOutboxPublisher(ob), nil)
+
+	cutoff := time.Now().Add(-30 * time.Minute)
+	cases := []struct {
+		name, status, workflow, payment string
+		stale, reserved, expires        bool
+	}{
+		{name: "reserved manual order", status: "PENDING", stale: true, reserved: true, expires: true},
+		{name: "reservation event delayed", status: "PENDING", stale: true, expires: true},
+		{name: "fresh manual order", status: "PENDING", reserved: true},
+		{name: "workflow awaiting payment", status: "PENDING", workflow: uuid.NewString(), stale: true, reserved: true},
+		{name: "already paid", status: "PAID", payment: "completed-payment", stale: true},
+		{name: "pending with linked payment", status: "PENDING", payment: "unreconciled-payment", stale: true, reserved: true},
+	}
+	ids := make([]uuid.UUID, len(cases))
+	for i, tc := range cases {
+		row, err := repo.Create(ctx, &biz.Order{
+			UserID: "shopper", SessionID: "cart", Currency: "USD", Status: "PENDING", TotalCents: 100,
+			WorkflowInstanceID: tc.workflow, PaymentID: tc.payment,
+		})
+		require.NoError(t, err)
+		ids[i] = row.ID
+		if tc.status == "PAID" {
+			_, err := repo.MarkPaid(ctx, row.ID, tc.payment, nil)
+			require.NoError(t, err)
+		}
+		if tc.stale {
+			_, err := db.ExecContext(ctx, "UPDATE orders SET created_at=$1 WHERE id=$2", cutoff.Add(-time.Minute), row.ID)
+			require.NoError(t, err)
+		}
+		if tc.reserved {
+			require.NoError(t, repo.RecordReservation(ctx, row.ID))
+		}
+	}
+
+	// Act: two replicas sweep the same database and then replay the sweep.
+	results := make(chan error, 2)
+	for range 2 {
+		go func() { results <- orders.ExpireManualOrders(ctx, cutoff) }()
+	}
+	for range 2 {
+		require.NoError(t, <-results)
+	}
+	require.NoError(t, orders.ExpireManualOrders(ctx, cutoff))
+
+	// Assert
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			current, err := repo.GetByID(ctx, ids[i])
+			require.NoError(t, err)
+			var releases int
+			err = db.QueryRowContext(ctx, "SELECT count(*) FROM outbox_messages WHERE topic='stock.release' AND payload::jsonb->>'order_id'=$1", ids[i].String()).Scan(&releases)
+			require.NoError(t, err)
+			if tc.expires {
+				assert.Equal(t, "CANCELLED", current.Status)
+				assert.False(t, current.StockReserved)
+				assert.Equal(t, 1, releases)
+			} else {
+				assert.Equal(t, tc.status, current.Status)
+				assert.Equal(t, tc.reserved, current.StockReserved)
+				assert.Zero(t, releases)
+			}
+		})
+	}
 }
