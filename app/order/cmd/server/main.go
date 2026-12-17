@@ -20,6 +20,7 @@ import (
 	"github.com/go-kratos/kratos/v3/config/env"
 	"github.com/go-kratos/kratos/v3/config/file"
 	klog "github.com/go-kratos/kratos/v3/log"
+	"github.com/go-kratos/kratos/v3/transport"
 	"github.com/go-kratos/kratos/v3/transport/grpc"
 	"github.com/go-kratos/kratos/v3/transport/http"
 
@@ -39,14 +40,18 @@ func init() {
 	flag.StringVar(&flagconf, "conf", "../../configs", "config path, eg: -conf config.yaml")
 }
 
-func newApp(logger *slog.Logger, gs *grpc.Server, hs *http.Server, ob *outbox.Client, ww *server.WorkflowWorker, ps *biz.PurgeService, rs *biz.ReconciliationService) *kratos.App {
+func newApp(logger *slog.Logger, gs *grpc.Server, hs *http.Server, ob *outbox.Client, ww *server.WorkflowWorker, ps *biz.PurgeService, rs *biz.ReconciliationService, clients *biz.WorkflowClients) *kratos.App {
+	servers := []transport.Server{hs, gs, ww}
+	if clients.Temporal == nil {
+		servers = append(servers, ps)
+	}
 	return kratos.New(
 		kratos.ID(id),
 		kratos.Name(Name),
 		kratos.Version(Version),
 		kratos.Metadata(map[string]string{}),
 		kratos.Logger(logger),
-		kratos.Server(hs, gs, ww, ps, rs),
+		kratos.Server(append(servers, rs)...),
 		kratos.BeforeStart(ob.Start),
 		kratos.AfterStop(ob.Stop),
 	)

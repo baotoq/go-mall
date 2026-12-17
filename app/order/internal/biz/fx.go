@@ -10,7 +10,6 @@ import (
 	"gomall/pkg/money"
 	"gomall/pkg/pricing"
 
-	"github.com/dapr/durabletask-go/workflow"
 	kerrors "github.com/go-kratos/kratos/v3/errors"
 )
 
@@ -24,9 +23,10 @@ func NewFXOrderUsecase(repo OrderRepo, ob OutboxPublisher, catalog CatalogClient
 	return uc
 }
 
-func NewFXCheckoutUsecase(client *workflow.Client, repo IdempotencyKeyRepo, cfg SagaConfig, logger *slog.Logger, catalog CatalogClient, policy pricing.Policy, coupons CouponService, rates *money.FXRates) *CheckoutUsecase {
-	uc := NewPromotedCheckoutUsecase(client, repo, cfg, logger, catalog, policy, coupons)
+func NewFXCheckoutUsecase(clients *WorkflowClients, repo IdempotencyKeyRepo, cfg SagaConfig, logger *slog.Logger, catalog CatalogClient, policy pricing.Policy, coupons CouponService, rates *money.FXRates) *CheckoutUsecase {
+	uc := NewPromotedCheckoutUsecase(clients.Dapr, repo, cfg, logger, catalog, policy, coupons)
 	uc.fxRates = rates
+	uc.temporal = clients.Temporal
 	return uc
 }
 

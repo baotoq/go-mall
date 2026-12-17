@@ -28,6 +28,7 @@ var ProviderSet = wire.NewSet(
 	NewOutboxPublisher,
 	NewData,
 	NewWorkflowClient,
+	ProvideCheckoutClients,
 	NewOrderRepo,
 	NewCatalogClient,
 	NewPricingPolicy,

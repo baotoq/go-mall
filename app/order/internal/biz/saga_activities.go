@@ -243,3 +243,13 @@ func (uc *OrderUsecase) PublishPaymentRequested(ctx context.Context, in PaymentR
 		return err
 	})
 }
+
+// CancelForCheckout applies the existing workflow ownership guard and commits
+// cancellation and stock release together. Temporal owns history retention.
+func (uc *OrderUsecase) CancelForCheckout(ctx context.Context, id uuid.UUID, workflowID string) error {
+	if workflowID == "" {
+		return ErrOrderCannotCancel
+	}
+	_, err := uc.cancel(ctx, id, workflowID)
+	return err
+}

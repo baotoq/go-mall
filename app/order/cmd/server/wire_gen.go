@@ -87,16 +87,8 @@ func wireApp(confServer *conf.Server, confData *conf.Data, saga *conf.Saga, logg
 		cleanup()
 		return nil, nil, err
 	}
-	idempotencyKeyRepo := data.NewIdempotencyKeyRepo(dataData, logger)
 	sagaConfig := biz.ProvideSagaConfig(saga)
-	checkoutUsecase := biz.NewFXCheckoutUsecase(workflowClient, idempotencyKeyRepo, sagaConfig, logger, catalogClient, policy, couponService, fxRates)
-	orderService := service.NewOrderService(orderUsecase, checkoutUsecase, saga)
-	grpcServer := server.NewGRPCServer(confServer, keyfunc, orderService, logger)
-	workflowDeadLetterEventRepo := data.NewWorkflowDeadLetterEventRepo(dataData, logger)
-	orderSubscriber := server.NewOrderSubscriber(orderUsecase, workflowClient, workflowDeadLetterEventRepo, outboxClient, logger)
-	httpServer := server.NewHTTPServer(confServer, keyfunc, orderService, orderSubscriber, logger)
-	completedWorkflowRepo := data.NewCompletedWorkflowRepo(dataData, logger)
-	registry, err := biz.NewWorkflowRegistry(orderUsecase, completedWorkflowRepo, sagaConfig)
+	workflowClients, cleanup7, err := data.ProvideCheckoutClients(dataData, workflowClient, sagaConfig)
 	if err != nil {
 		cleanup6()
 		cleanup5()
@@ -106,12 +98,32 @@ func wireApp(confServer *conf.Server, confData *conf.Data, saga *conf.Saga, logg
 		cleanup()
 		return nil, nil, err
 	}
-	workflowWorker := server.NewWorkflowWorker(workflowClient, registry, saga, logger)
+	idempotencyKeyRepo := data.NewIdempotencyKeyRepo(dataData, logger)
+	checkoutUsecase := biz.NewFXCheckoutUsecase(workflowClients, idempotencyKeyRepo, sagaConfig, logger, catalogClient, policy, couponService, fxRates)
+	orderService := service.NewOrderService(orderUsecase, checkoutUsecase, saga)
+	grpcServer := server.NewGRPCServer(confServer, keyfunc, orderService, logger)
+	workflowDeadLetterEventRepo := data.NewWorkflowDeadLetterEventRepo(dataData, logger)
+	orderSubscriber := server.NewOrderSubscriber(orderUsecase, workflowClients, workflowDeadLetterEventRepo, outboxClient, logger)
+	httpServer := server.NewHTTPServer(confServer, keyfunc, orderService, orderSubscriber, logger)
+	completedWorkflowRepo := data.NewCompletedWorkflowRepo(dataData, logger)
+	registry, err := biz.NewWorkflowRegistry(orderUsecase, completedWorkflowRepo, sagaConfig)
+	if err != nil {
+		cleanup7()
+		cleanup6()
+		cleanup5()
+		cleanup4()
+		cleanup3()
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	workflowWorker := server.NewWorkflowWorker(workflowClients, orderUsecase, registry, saga, logger)
 	purgeService := biz.NewPurgeService(workflowClient, completedWorkflowRepo, saga, logger)
 	reconciliationRepo := data.NewReconciliationRepo(dataData)
 	reconciliationService := biz.NewReconciliationService(reconciliationRepo, saga, logger)
-	app := newApp(logger, grpcServer, httpServer, outboxClient, workflowWorker, purgeService, reconciliationService)
+	app := newApp(logger, grpcServer, httpServer, outboxClient, workflowWorker, purgeService, reconciliationService, workflowClients)
 	return app, func() {
+		cleanup7()
 		cleanup6()
 		cleanup5()
 		cleanup4()

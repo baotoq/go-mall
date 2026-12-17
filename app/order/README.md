@@ -158,3 +158,7 @@ Order saga is implemented as a durable workflow via Dapr Workflow runtime backed
 
 - Runbook: `app/order/docs/runbook-saga.md`
 - ADR: see §11 of the plan doc
+
+### Optional checkout engine
+
+Dapr Workflow is the default. See the [isolated Temporal checkout pilot](docs/runbook-temporal-checkout.md) to try Temporal without switching engines in-place.

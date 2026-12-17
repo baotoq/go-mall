@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"time"
 
 	"gomall/app/order/internal/biz"
 	"gomall/app/order/internal/data/ent"
@@ -33,6 +34,15 @@ func (r *idempotencyKeyRepo) Get(ctx context.Context, key string) (biz.StoredChe
 	var sc biz.StoredCheckout
 	if err := json.Unmarshal([]byte(row.ResponseJSON), &sc); err != nil {
 		return biz.StoredCheckout{}, false, err
+	}
+	age := time.Since(row.CreatedAt)
+	if sc.Fingerprint != "" && age >= 0 && age < time.Hour {
+		// A known order or expired reservation must never restart after history deletion.
+		_, found, err := NewOrderRepo(r.data, r.log).GetByWorkflowInstanceID(ctx, key)
+		if err != nil {
+			return biz.StoredCheckout{}, false, err
+		}
+		sc.CanStart = !found
 	}
 	return sc, true, nil
 }

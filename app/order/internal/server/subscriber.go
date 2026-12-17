@@ -39,22 +39,24 @@ type paymentResultEvent struct {
 // server so the Dapr sidecar can discover subscriptions and deliver events on
 // the same app-port (8000) as the REST API.
 type OrderSubscriber struct {
-	orders *biz.OrderUsecase
-	wfc    raiseEventer
-	dlq    biz.WorkflowDeadLetterEventRepo
-	inbox  *outbox.Client
-	log    *slog.Logger
+	orders   *biz.OrderUsecase
+	wfc      raiseEventer
+	temporal biz.TemporalCheckout
+	dlq      biz.WorkflowDeadLetterEventRepo
+	inbox    *outbox.Client
+	log      *slog.Logger
 }
 
 // NewOrderSubscriber constructs an OrderSubscriber. Call Register to mount
 // routes onto the Kratos HTTP server; Wire wires this via NewHTTPServer.
-func NewOrderSubscriber(orders *biz.OrderUsecase, wfc *workflow.Client, dlq biz.WorkflowDeadLetterEventRepo, inbox *outbox.Client, logger *slog.Logger) *OrderSubscriber {
+func NewOrderSubscriber(orders *biz.OrderUsecase, clients *biz.WorkflowClients, dlq biz.WorkflowDeadLetterEventRepo, inbox *outbox.Client, logger *slog.Logger) *OrderSubscriber {
 	return &OrderSubscriber{
-		orders: orders,
-		wfc:    wfc,
-		dlq:    dlq,
-		inbox:  inbox,
-		log:    logger,
+		orders:   orders,
+		wfc:      clients.Dapr,
+		temporal: clients.Temporal,
+		dlq:      dlq,
+		inbox:    inbox,
+		log:      logger,
 	}
 }
 
@@ -118,16 +120,14 @@ func (s *OrderSubscriber) handlePaymentFailed(ctx context.Context, evt paymentRe
 func (s *OrderSubscriber) raisePaymentResult(ctx context.Context, daprTopic string, evt paymentResultEvent, result biz.PaymentResult) error {
 	eventName := fmt.Sprintf("payment-result-%d", evt.Attempt)
 
-	err := s.wfc.RaiseEvent(ctx, evt.WorkflowInstanceID, eventName,
-		workflow.WithEventPayload(result),
-	)
+	err := s.signal(ctx, evt.WorkflowInstanceID, eventName, result)
 	if err == nil {
 		return nil
 	}
 
 	st := status.Convert(err)
 	orphan := st.Code() == codes.NotFound || st.Code() == codes.FailedPrecondition
-	if st.Code() == codes.Unknown {
+	if s.temporal == nil && st.Code() == codes.Unknown {
 		// Dapr can return Unknown from RaiseEvent for a purged instance.
 		// Confirm the instance is missing before treating the event as an orphan.
 		_, lookupErr := s.wfc.FetchWorkflowMetadata(ctx, evt.WorkflowInstanceID)
@@ -159,7 +159,7 @@ func (s *OrderSubscriber) stockHandler(reserved bool) func(context.Context, biz.
 		if err != nil || !notify {
 			return err
 		}
-		err = s.wfc.RaiseEvent(ctx, event.WorkflowInstanceID, biz.StockEventName(event.OrderID), workflow.WithEventPayload(event))
+		err = s.signal(ctx, event.WorkflowInstanceID, biz.StockEventName(event.OrderID), event)
 		if err == nil {
 			return nil
 		}
@@ -176,4 +176,11 @@ func (s *OrderSubscriber) stockHandler(reserved bool) func(context.Context, biz.
 		}
 		return s.dlq.Insert(ctx, topic, payload, event.WorkflowInstanceID, err.Error())
 	}
+}
+
+func (s *OrderSubscriber) signal(ctx context.Context, id, name string, payload any) error {
+	if s.temporal != nil {
+		return s.temporal.Signal(ctx, id, name, payload)
+	}
+	return s.wfc.RaiseEvent(ctx, id, name, workflow.WithEventPayload(payload))
 }

@@ -2,10 +2,13 @@ package biz
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"gomall/pkg/money"
 	"gomall/pkg/pricing"
@@ -46,9 +49,26 @@ type IdempotencyKeyRepo interface {
 
 // StoredCheckout is the value persisted under an idempotency key.
 type StoredCheckout struct {
-	CheckoutID string
-	UserID     string
-	OrderID    string
+	CheckoutID  string
+	UserID      string
+	OrderID     string
+	Fingerprint string `json:",omitempty"`
+	CanStart    bool   `json:"-"`
+}
+
+// TemporalCheckout is the checkout runtime boundary. No workflow import in callers.
+type TemporalCheckout interface {
+	Start(context.Context, CheckoutInput, SagaConfig) error
+	Status(context.Context, string, string) (CheckoutResult, error)
+	Signal(context.Context, string, string, any) error
+	Run(context.Context, *OrderUsecase, time.Duration) error
+}
+
+// WorkflowClients is configured once at startup. Dapr workflow and Temporal
+// are never both used to start, query or signal a checkout.
+type WorkflowClients struct {
+	Dapr     *workflow.Client
+	Temporal TemporalCheckout
 }
 
 // CheckoutUsecase schedules and queries OrderSaga workflow instances.
@@ -57,6 +77,7 @@ type CheckoutUsecase struct {
 	coupons  CouponService
 	policy   pricing.Policy
 	wfc      *workflow.Client
+	temporal TemporalCheckout
 	idemRepo IdempotencyKeyRepo
 	log      *slog.Logger
 	cfg      SagaConfig
@@ -92,6 +113,10 @@ func (uc *CheckoutUsecase) Schedule(ctx context.Context, in CheckoutInput) (chec
 		return "", "", ErrCheckoutMissingKey
 	}
 
+	if uc.temporal != nil {
+		return uc.scheduleTemporal(ctx, in)
+	}
+
 	// 1. Check idempotency-key store.
 	if uc.idemRepo != nil {
 		stored, hit, gerr := uc.idemRepo.Get(ctx, in.IdempotencyKey)
@@ -113,30 +138,9 @@ func (uc *CheckoutUsecase) Schedule(ctx context.Context, in CheckoutInput) (chec
 		}
 	}
 
-	// Guard: SagaConfig must define a positive MaxPaymentAttempts; otherwise
-	// the saga payment loop would never run and the workflow would compensate
-	// immediately. Surface as a config error rather than silently failing.
-	if uc.cfg.MaxPaymentAttempts <= 0 {
-		return "", "", ErrInvalidSagaConfig
-	}
-
-	if len(in.Items) == 0 {
-		return "", "", ErrOrderEmptyItems
-	}
-	o := in.pendingOrder()
-	if err := o.calculateTotals(); err != nil {
+	if err := uc.priceCheckout(ctx, &in); err != nil {
 		return "", "", err
 	}
-	if err := validateCatalogPrices(ctx, uc.catalog, o); err != nil {
-		return "", "", err
-	}
-	if err := o.quote(ctx, uc.policy, uc.coupons, uc.fxRates, in.ExpectedTotalCents); err != nil {
-		return "", "", err
-	}
-	in.PriceSnapshot = o.PriceSnapshot
-	in.CouponQuoteToken = ""
-	in.FXQuoteToken = ""
-	in.TotalCents, in.Currency = o.TotalCents, o.Currency
 
 	// 2. Schedule the workflow.
 	id, schedErr := uc.wfc.ScheduleWorkflow(ctx, stockSagaName,
@@ -167,6 +171,87 @@ func (uc *CheckoutUsecase) Schedule(ctx context.Context, in CheckoutInput) (chec
 	return id, "", nil
 }
 
+func (uc *CheckoutUsecase) priceCheckout(ctx context.Context, in *CheckoutInput) error {
+	if uc.cfg.MaxPaymentAttempts <= 0 {
+		return ErrInvalidSagaConfig
+	}
+
+	if len(in.Items) == 0 {
+		return ErrOrderEmptyItems
+	}
+	o := in.pendingOrder()
+	if err := o.calculateTotals(); err != nil {
+		return err
+	}
+	if err := validateCatalogPrices(ctx, uc.catalog, o); err != nil {
+		return err
+	}
+	if err := o.quote(ctx, uc.policy, uc.coupons, uc.fxRates, in.ExpectedTotalCents); err != nil {
+		return err
+	}
+	in.PriceSnapshot = o.PriceSnapshot
+	in.CouponQuoteToken = ""
+	in.FXQuoteToken = ""
+	in.TotalCents, in.Currency = o.TotalCents, o.Currency
+
+	return nil
+}
+
+func (uc *CheckoutUsecase) scheduleTemporal(ctx context.Context, in CheckoutInput) (string, string, error) {
+	if in.UserID == "" || uc.idemRepo == nil {
+		return "", "", ErrCheckoutMissingKey
+	}
+	// Bind the claim to the original input, before the server derives a quote.
+	raw, err := json.Marshal(in)
+	if err != nil {
+		return "", "", err
+	}
+	fingerprint := fmt.Sprintf("%x", sha256.Sum256(raw))
+	id := in.IdempotencyKey
+	current, hit, err := uc.idemRepo.Get(ctx, id)
+	if err != nil {
+		return "", "", status.Error(codes.Unavailable, "checkout claim unavailable")
+	}
+	if !hit {
+		if err := uc.priceCheckout(ctx, &in); err != nil {
+			return "", "", err
+		}
+		if err := uc.idemRepo.Put(ctx, id, StoredCheckout{CheckoutID: id, UserID: in.UserID, Fingerprint: fingerprint}); err != nil {
+			return "", "", status.Error(codes.Unavailable, "checkout claim unavailable")
+		}
+		current, hit, err = uc.idemRepo.Get(ctx, id)
+		if err != nil || !hit {
+			return "", "", status.Error(codes.Unavailable, "checkout claim unavailable")
+		}
+	} else if current.CheckoutID == id && current.UserID == in.UserID && current.Fingerprint == fingerprint {
+		state, lookupErr := uc.temporal.Status(ctx, id, in.UserID)
+		if lookupErr == nil {
+			return id, state.OrderID, nil
+		}
+		if status.Code(lookupErr) != codes.NotFound {
+			return "", "", lookupErr
+		}
+		if !current.CanStart {
+			return "", "", ErrCheckoutDuplicateKey
+		}
+		if err := uc.priceCheckout(ctx, &in); err != nil {
+			return "", "", err
+		}
+	}
+	if current.CheckoutID != id || current.UserID != in.UserID || current.Fingerprint != fingerprint || !current.CanStart {
+		return "", "", ErrCheckoutDuplicateKey
+	}
+	// Ambiguous start errors are not recoverable by starting in Dapr or changing
+	// the ID. An identical retry queries or races the same Temporal workflow ID.
+	if err := uc.temporal.Start(ctx, in, uc.cfg); err != nil {
+		if errors.Is(err, ErrCheckoutDuplicateKey) {
+			return uc.fetchExisting(ctx, id, in.UserID)
+		}
+		return "", "", err
+	}
+	return id, "", nil
+}
+
 // fetchExisting verifies the workflow owner before returning an existing checkout.
 func (uc *CheckoutUsecase) fetchExisting(ctx context.Context, checkoutID, userID string) (string, string, error) {
 	res, err := uc.Status(ctx, checkoutID, userID)
@@ -182,6 +267,22 @@ func (uc *CheckoutUsecase) fetchExisting(ctx context.Context, checkoutID, userID
 // Status checks ownership against the workflow input, which is recorded when
 // Dapr schedules the checkout, before the workflow creates its order.
 func (uc *CheckoutUsecase) Status(ctx context.Context, checkoutID, userID string) (CheckoutResult, error) {
+	if uc.temporal != nil {
+		if checkoutID == "" || userID == "" {
+			return CheckoutResult{}, status.Error(codes.NotFound, "checkout not found")
+		}
+		if uc.idemRepo == nil {
+			return CheckoutResult{}, status.Error(codes.Unavailable, "checkout metadata unavailable")
+		}
+		stored, hit, err := uc.idemRepo.Get(ctx, checkoutID)
+		if err != nil {
+			return CheckoutResult{}, status.Error(codes.Unavailable, "checkout metadata unavailable")
+		}
+		if !hit || stored.UserID != userID || stored.Fingerprint == "" || stored.CheckoutID != checkoutID {
+			return CheckoutResult{}, status.Error(codes.NotFound, "checkout not found")
+		}
+		return uc.temporal.Status(ctx, checkoutID, userID)
+	}
 	meta, err := uc.wfc.FetchWorkflowMetadata(ctx, checkoutID, workflow.WithFetchPayloads(true))
 	if err != nil {
 		return CheckoutResult{}, err
