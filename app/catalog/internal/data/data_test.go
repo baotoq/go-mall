@@ -2,6 +2,7 @@ package data_test
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"testing"
@@ -14,9 +15,11 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 
 	"gomall/app/catalog/internal/data/ent"
+	"gomall/pkg/audit"
 )
 
 var testClient *ent.Client
+var testDSN string
 
 func TestMain(m *testing.M) {
 	ctx := context.Background()
@@ -43,6 +46,17 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 
+	testDSN = dsn
+	auditDB, err := sql.Open("postgres", dsn)
+	if err == nil {
+		err = audit.Migrate(ctx, auditDB)
+		_ = auditDB.Close()
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "audit schema create: %v\n", err)
+		_ = testcontainers.TerminateContainer(pg)
+		os.Exit(1)
+	}
 	testClient, err = ent.Open(dialect.Postgres, dsn)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "ent open: %v\n", err)

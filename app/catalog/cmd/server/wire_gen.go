@@ -7,12 +7,15 @@
 package main
 
 import (
+	"github.com/dapr/go-sdk/client"
 	"github.com/go-kratos/kratos/v3"
 	"gomall/app/catalog/internal/biz"
 	"gomall/app/catalog/internal/conf"
 	"gomall/app/catalog/internal/data"
+	"gomall/app/catalog/internal/search"
 	"gomall/app/catalog/internal/server"
 	"gomall/app/catalog/internal/service"
+	"gomall/pkg/outbox"
 	"log/slog"
 )
 
@@ -22,20 +25,49 @@ import (
 
 // Injectors from wire.go:
 
-func wireApp(confServer *conf.Server, confData *conf.Data, logger *slog.Logger) (*kratos.App, func(), error) {
-	dataData, cleanup, err := data.NewData(confData, logger)
+func wireApp(confServer *conf.Server, confData *conf.Data, logger *slog.Logger, clientClient client.Client) (*kratos.App, func(), error) {
+	db, cleanup, err := data.ProvideSQLDB(confData)
 	if err != nil {
 		return nil, nil, err
 	}
+	config := data.ProvideOutboxConfig()
+	outboxClient, cleanup2, err := outbox.ProvideClient(db, clientClient, config, logger)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	dataData, err := data.NewData(db, outboxClient)
+	if err != nil {
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
 	productRepo := data.NewProductRepo(dataData, logger)
-	productUsecase := biz.NewProductUsecase(productRepo)
+	productDetailCache, err := data.ProvideProductDetailCache()
+	if err != nil {
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	productUsecase := biz.NewCachedProductUsecase(productRepo, productDetailCache)
 	categoryRepo := data.NewCategoryRepo(dataData, logger)
-	categoryUsecase := biz.NewCategoryUsecase(categoryRepo)
+	categoryUsecase := biz.NewCachedCategoryUsecase(categoryRepo, productDetailCache)
 	catalogService := service.NewCatalogService(productUsecase, categoryUsecase)
 	grpcServer := server.NewGRPCServer(confServer, catalogService, logger)
-	httpServer := server.NewHTTPServer(confServer, catalogService, logger)
-	app := newApp(logger, grpcServer, httpServer)
+	stockRepo := data.NewStockRepo(outboxClient)
+	stockUsecase := biz.NewStockUsecase(stockRepo)
+	stockSubscriber := server.NewStockSubscriberWithCache(stockUsecase, outboxClient, logger, productDetailCache)
+	engine, cleanup3, err := search.Provide(db, logger)
+	if err != nil {
+		cleanup2()
+		cleanup()
+		return nil, nil, err
+	}
+	httpServer := server.NewHTTPServer(confServer, catalogService, stockSubscriber, engine, logger)
+	app := newApp(logger, grpcServer, httpServer, outboxClient)
 	return app, func() {
+		cleanup3()
+		cleanup2()
 		cleanup()
 	}, nil
 }

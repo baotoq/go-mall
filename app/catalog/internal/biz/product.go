@@ -16,18 +16,19 @@ var (
 )
 
 type Product struct {
-	ID          uuid.UUID
-	Name        string
-	Slug        string
-	Description string
-	PriceCents  int64
-	Currency    string
-	ImageURL    string
-	Theme       string
-	Stock       int
-	CategoryID  *uuid.UUID
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID            uuid.UUID
+	Name          string
+	Slug          string
+	Description   string
+	PriceCents    int64
+	Currency      string
+	ImageURL      string
+	Theme         string
+	Stock         int
+	PreserveStock bool // metadata-only update
+	CategoryID    *uuid.UUID
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 type ListProductsFilter struct {
@@ -57,7 +58,8 @@ type ProductRepo interface {
 }
 
 type ProductUsecase struct {
-	repo ProductRepo
+	detailCache *ProductDetailCache
+	repo        ProductRepo
 }
 
 func NewProductUsecase(repo ProductRepo) *ProductUsecase {
@@ -65,7 +67,11 @@ func NewProductUsecase(repo ProductRepo) *ProductUsecase {
 }
 
 func (uc *ProductUsecase) Create(ctx context.Context, p *Product) (*Product, error) {
-	return uc.repo.Save(ctx, p)
+	created, err := uc.repo.Save(ctx, p)
+	if err == nil && created != nil {
+		uc.detailCache.Invalidate(created.ID)
+	}
+	return created, err
 }
 
 func (uc *ProductUsecase) Get(ctx context.Context, id uuid.UUID) (*Product, error) {
@@ -73,15 +79,27 @@ func (uc *ProductUsecase) Get(ctx context.Context, id uuid.UUID) (*Product, erro
 }
 
 func (uc *ProductUsecase) Update(ctx context.Context, p *Product) (*Product, error) {
-	return uc.repo.Update(ctx, p)
+	updated, err := uc.repo.Update(ctx, p)
+	if err == nil {
+		uc.detailCache.Invalidate(p.ID)
+	}
+	return updated, err
 }
 
 func (uc *ProductUsecase) Delete(ctx context.Context, id uuid.UUID) error {
-	return uc.repo.Delete(ctx, id)
+	err := uc.repo.Delete(ctx, id)
+	if err == nil {
+		uc.detailCache.Invalidate(id)
+	}
+	return err
 }
 
 func (uc *ProductUsecase) DeleteAll(ctx context.Context) (int, error) {
-	return uc.repo.DeleteAll(ctx)
+	removed, err := uc.repo.DeleteAll(ctx)
+	if err == nil {
+		uc.detailCache.Clear()
+	}
+	return removed, err
 }
 
 func (uc *ProductUsecase) List(ctx context.Context, f ListProductsFilter) (*ListProductsResult, error) {

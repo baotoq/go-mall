@@ -3,6 +3,7 @@
 package migrate
 
 import (
+	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/dialect/sql/schema"
 	"entgo.io/ent/schema/field"
 )
@@ -59,13 +60,53 @@ var (
 			},
 		},
 	}
+	// StockOrdersColumns holds the columns for the "stock_orders" table.
+	StockOrdersColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "status", Type: field.TypeEnum, Enums: []string{"reserved", "rejected", "released"}},
+		{Name: "created_at", Type: field.TypeTime},
+	}
+	// StockOrdersTable holds the schema information for the "stock_orders" table.
+	StockOrdersTable = &schema.Table{
+		Name:       "stock_orders",
+		Columns:    StockOrdersColumns,
+		PrimaryKey: []*schema.Column{StockOrdersColumns[0]},
+	}
+	// StockReservationsColumns holds the columns for the "stock_reservations" table.
+	StockReservationsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeUUID},
+		{Name: "order_id", Type: field.TypeUUID},
+		{Name: "product_id", Type: field.TypeUUID},
+		{Name: "quantity", Type: field.TypeInt64},
+		{Name: "status", Type: field.TypeEnum, Enums: []string{"reserved", "released"}},
+		{Name: "created_at", Type: field.TypeTime},
+	}
+	// StockReservationsTable holds the schema information for the "stock_reservations" table.
+	StockReservationsTable = &schema.Table{
+		Name:       "stock_reservations",
+		Columns:    StockReservationsColumns,
+		PrimaryKey: []*schema.Column{StockReservationsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "stockreservation_order_id_product_id",
+				Unique:  true,
+				Columns: []*schema.Column{StockReservationsColumns[1], StockReservationsColumns[2]},
+			},
+		},
+	}
 	// Tables holds all the tables in the schema.
 	Tables = []*schema.Table{
 		CategoriesTable,
 		ProductsTable,
+		StockOrdersTable,
+		StockReservationsTable,
 	}
 )
 
 func init() {
 	ProductsTable.ForeignKeys[0].RefTable = CategoriesTable
+	ProductsTable.Annotation = &entsql.Annotation{}
+	ProductsTable.Annotation.Checks = map[string]string{
+		"product_stock_nonnegative": "stock >= 0",
+	}
 }

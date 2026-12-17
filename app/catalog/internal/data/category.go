@@ -7,6 +7,8 @@ import (
 
 	"gomall/app/catalog/internal/biz"
 	"gomall/app/catalog/internal/data/ent"
+	entcategory "gomall/app/catalog/internal/data/ent/category"
+	"gomall/pkg/audit"
 
 	"github.com/google/uuid"
 )
@@ -21,7 +23,12 @@ func NewCategoryRepo(data *Data, logger *slog.Logger) biz.CategoryRepo {
 }
 
 func (r *categoryRepo) Save(ctx context.Context, c *biz.Category) (*biz.Category, error) {
-	q := r.data.db.Category.Create().
+	tx, err := r.data.db.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	q := tx.Category.Create().
 		SetName(c.Name).
 		SetSlug(c.Slug)
 	if c.Description != "" {
@@ -32,6 +39,12 @@ func (r *categoryRepo) Save(ctx context.Context, c *biz.Category) (*biz.Category
 		if isUniqueViolation(err) {
 			return nil, biz.ErrSlugConflict
 		}
+		return nil, err
+	}
+	if err := audit.Append(ctx, tx, audit.Record{ID: uuid.New(), Action: audit.CategoryCreated, Resource: out.ID}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return entToCategory(out), nil
@@ -49,7 +62,12 @@ func (r *categoryRepo) FindByID(ctx context.Context, id uuid.UUID) (*biz.Categor
 }
 
 func (r *categoryRepo) Update(ctx context.Context, c *biz.Category) (*biz.Category, error) {
-	q := r.data.db.Category.UpdateOneID(c.ID).
+	tx, err := r.data.db.Tx(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	q := tx.Category.UpdateOneID(c.ID).
 		SetName(c.Name).
 		SetSlug(c.Slug)
 	if c.Description != "" {
@@ -67,19 +85,62 @@ func (r *categoryRepo) Update(ctx context.Context, c *biz.Category) (*biz.Catego
 		}
 		return nil, err
 	}
+	if err := audit.Append(ctx, tx, audit.Record{ID: uuid.New(), Action: audit.CategoryUpdated, Resource: out.ID}); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
 	return entToCategory(out), nil
 }
 
 func (r *categoryRepo) Delete(ctx context.Context, id uuid.UUID) error {
-	err := r.data.db.Category.DeleteOneID(id).Exec(ctx)
+	tx, err := r.data.db.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	err = tx.Category.DeleteOneID(id).Exec(ctx)
 	if ent.IsNotFound(err) {
 		return biz.ErrCategoryNotFound
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	if err = audit.Append(ctx, tx, audit.Record{ID: uuid.New(), Action: audit.CategoryDeleted, Resource: id}); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (r *categoryRepo) DeleteAll(ctx context.Context) (int, error) {
-	return r.data.db.Category.Delete().Exec(ctx)
+	tx, err := r.data.db.Tx(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	ids, err := tx.Category.Query().Order(entcategory.ByID()).IDs(ctx)
+	if err != nil {
+		return 0, err
+	}
+	deleted := 0
+	for _, id := range ids {
+		n, err := tx.Category.Delete().Where(entcategory.ID(id)).Exec(ctx)
+		if err != nil {
+			return 0, err
+		}
+		if n == 0 {
+			continue
+		}
+		if err = audit.Append(ctx, tx, audit.Record{ID: uuid.New(), Action: audit.CategoryDeleted, Resource: id}); err != nil {
+			return 0, err
+		}
+		deleted += n
+	}
+	if err = tx.Commit(); err != nil {
+		return 0, err
+	}
+	return deleted, nil
 }
 
 func (r *categoryRepo) List(ctx context.Context, f biz.ListCategoriesFilter) (*biz.ListCategoriesResult, error) {

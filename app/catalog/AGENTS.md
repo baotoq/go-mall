@@ -27,7 +27,7 @@ Defined in `api/catalog/v1/catalog.proto`. Public routes (no JWT):
 | GET | `/v1/categories` | ListCategories |
 | GET | `/v1/categories/{id}` | GetCategory |
 
-Protected routes (RS256 JWT required):
+Protected routes (verified RS256 JWT with `gomall-admin` audience and realm roles `gomall-admin` and `catalog-admin`):
 
 | Method | Path | RPC |
 |--------|------|-----|
@@ -38,7 +38,7 @@ Protected routes (RS256 JWT required):
 | PUT | `/v1/categories/{id}` | UpdateCategory |
 | DELETE | `/v1/categories/{id}` | DeleteCategory |
 
-Admin-only HTTP handlers registered manually in `server/http.go` (no auth guard — restrict at ingress):
+Legacy fixture HTTP handlers, off by default; only the owned local E2E stack enables them and only loopback peers are accepted:
 - `POST /v1/admin/seed` — seed demo data
 - `DELETE /v1/admin/clean` — delete all data
 

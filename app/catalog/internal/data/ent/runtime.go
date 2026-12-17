@@ -6,6 +6,8 @@ import (
 	"gomall/app/catalog/internal/data/ent/category"
 	"gomall/app/catalog/internal/data/ent/product"
 	"gomall/app/catalog/internal/data/ent/schema"
+	"gomall/app/catalog/internal/data/ent/stockorder"
+	"gomall/app/catalog/internal/data/ent/stockreservation"
 	"time"
 
 	"github.com/google/uuid"
@@ -77,6 +79,8 @@ func init() {
 	productDescStock := productFields[8].Descriptor()
 	// product.DefaultStock holds the default value on creation for the stock field.
 	product.DefaultStock = productDescStock.Default.(int)
+	// product.StockValidator is a validator for the "stock" field. It is called by the builders before save.
+	product.StockValidator = productDescStock.Validators[0].(func(int) error)
 	// productDescCreatedAt is the schema descriptor for created_at field.
 	productDescCreatedAt := productFields[10].Descriptor()
 	// product.DefaultCreatedAt holds the default value on creation for the created_at field.
@@ -91,4 +95,24 @@ func init() {
 	productDescID := productFields[0].Descriptor()
 	// product.DefaultID holds the default value on creation for the id field.
 	product.DefaultID = productDescID.Default.(func() uuid.UUID)
+	stockorderFields := schema.StockOrder{}.Fields()
+	_ = stockorderFields
+	// stockorderDescCreatedAt is the schema descriptor for created_at field.
+	stockorderDescCreatedAt := stockorderFields[2].Descriptor()
+	// stockorder.DefaultCreatedAt holds the default value on creation for the created_at field.
+	stockorder.DefaultCreatedAt = stockorderDescCreatedAt.Default.(func() time.Time)
+	stockreservationFields := schema.StockReservation{}.Fields()
+	_ = stockreservationFields
+	// stockreservationDescQuantity is the schema descriptor for quantity field.
+	stockreservationDescQuantity := stockreservationFields[3].Descriptor()
+	// stockreservation.QuantityValidator is a validator for the "quantity" field. It is called by the builders before save.
+	stockreservation.QuantityValidator = stockreservationDescQuantity.Validators[0].(func(int64) error)
+	// stockreservationDescCreatedAt is the schema descriptor for created_at field.
+	stockreservationDescCreatedAt := stockreservationFields[5].Descriptor()
+	// stockreservation.DefaultCreatedAt holds the default value on creation for the created_at field.
+	stockreservation.DefaultCreatedAt = stockreservationDescCreatedAt.Default.(func() time.Time)
+	// stockreservationDescID is the schema descriptor for id field.
+	stockreservationDescID := stockreservationFields[0].Descriptor()
+	// stockreservation.DefaultID holds the default value on creation for the id field.
+	stockreservation.DefaultID = stockreservationDescID.Default.(func() uuid.UUID)
 }

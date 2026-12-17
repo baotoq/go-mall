@@ -7,13 +7,13 @@ import (
 	v1 "gomall/api/catalog/v1"
 	"gomall/app/catalog/internal/conf"
 	"gomall/app/catalog/internal/service"
+	"gomall/pkg/adminauth"
+	"gomall/pkg/observe"
 
 	"github.com/MicahParks/keyfunc/v3"
-	"github.com/go-kratos/kratos/contrib/middleware/jwt/v3"
 	"github.com/go-kratos/kratos/v3/middleware/recovery"
 	"github.com/go-kratos/kratos/v3/middleware/selector"
 	"github.com/go-kratos/kratos/v3/transport/grpc"
-	jwtv5 "github.com/golang-jwt/jwt/v5"
 )
 
 func NewGRPCServer(c *conf.Server, catalog *service.CatalogService, logger *slog.Logger) *grpc.Server {
@@ -23,9 +23,10 @@ func NewGRPCServer(c *conf.Server, catalog *service.CatalogService, logger *slog
 	}
 	var opts = []grpc.ServerOption{
 		grpc.Middleware(
+			observe.Server(logger),
 			recovery.Recovery(),
 			selector.Server(
-				jwt.Server(jwks.Keyfunc, jwt.WithSigningMethod(jwtv5.SigningMethodRS256)),
+				adminauth.Middleware(jwks.Keyfunc, adminauth.Issuer(), "catalog-admin"),
 			).Match(func(_ context.Context, op string) bool {
 				_, public := publicRoutes[op]
 				return !public

@@ -268,6 +268,11 @@ func (_u *ProductUpdate) check() error {
 			return &ValidationError{Name: "theme", err: fmt.Errorf(`ent: validator failed for field "Product.theme": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Stock(); ok {
+		if err := product.StockValidator(v); err != nil {
+			return &ValidationError{Name: "stock", err: fmt.Errorf(`ent: validator failed for field "Product.stock": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -620,6 +625,11 @@ func (_u *ProductUpdateOne) check() error {
 	if v, ok := _u.mutation.Theme(); ok {
 		if err := product.ThemeValidator(v); err != nil {
 			return &ValidationError{Name: "theme", err: fmt.Errorf(`ent: validator failed for field "Product.theme": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.Stock(); ok {
+		if err := product.StockValidator(v); err != nil {
+			return &ValidationError{Name: "stock", err: fmt.Errorf(`ent: validator failed for field "Product.stock": %w`, err)}
 		}
 	}
 	return nil

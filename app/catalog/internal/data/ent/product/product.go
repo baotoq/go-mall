@@ -90,6 +90,8 @@ var (
 	CurrencyValidator func(string) error
 	// DefaultStock holds the default value on creation for the "stock" field.
 	DefaultStock int
+	// StockValidator is a validator for the "stock" field. It is called by the builders before save.
+	StockValidator func(int) error
 	// DefaultCreatedAt holds the default value on creation for the "created_at" field.
 	DefaultCreatedAt func() time.Time
 	// DefaultUpdatedAt holds the default value on creation for the "updated_at" field.

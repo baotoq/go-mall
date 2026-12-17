@@ -7,6 +7,7 @@ import (
 	"gomall/app/catalog/internal/biz"
 
 	"github.com/go-kratos/kratos/v3/errors"
+	"github.com/go-kratos/kratos/v3/transport"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
@@ -73,7 +74,11 @@ func (s *CatalogService) GetProduct(ctx context.Context, req *v1.GetProductReque
 	if err != nil {
 		return nil, errors.BadRequest(v1.ErrorReason_INVALID_ARGUMENT.String(), "invalid id")
 	}
-	p, err := s.puc.Get(ctx, id)
+	read := s.puc.Get
+	if tr, ok := transport.FromServerContext(ctx); ok && tr.Kind() == transport.KindHTTP {
+		read = s.puc.ReadDetail
+	}
+	p, err := read(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -117,15 +122,16 @@ func (s *CatalogService) UpdateProduct(ctx context.Context, req *v1.UpdateProduc
 		return nil, errors.BadRequest(v1.ErrorReason_INVALID_ARGUMENT.String(), "name is required")
 	}
 	p := &biz.Product{
-		ID:          id,
-		Name:        req.Name,
-		Slug:        req.Slug,
-		Description: req.Description,
-		PriceCents:  req.PriceCents,
-		Currency:    req.Currency,
-		ImageURL:    req.ImageUrl,
-		Theme:       req.Theme,
-		Stock:       int(req.Stock),
+		ID:            id,
+		Name:          req.Name,
+		Slug:          req.Slug,
+		Description:   req.Description,
+		PriceCents:    req.PriceCents,
+		Currency:      req.Currency,
+		ImageURL:      req.ImageUrl,
+		Theme:         req.Theme,
+		Stock:         int(req.Stock),
+		PreserveStock: true,
 	}
 	if req.CategoryId != "" {
 		catID, err := uuid.Parse(req.CategoryId)
@@ -139,6 +145,10 @@ func (s *CatalogService) UpdateProduct(ctx context.Context, req *v1.UpdateProduc
 		return nil, err
 	}
 	return bizToProduct(updated), nil
+}
+
+func (s *CatalogService) AdjustAvailableStock(ctx context.Context, id uuid.UUID, input biz.StockAdjustment) (biz.StockAdjustmentResult, error) {
+	return s.puc.AdjustStock(ctx, id, input)
 }
 
 func (s *CatalogService) DeleteProduct(ctx context.Context, req *v1.DeleteProductRequest) (*emptypb.Empty, error) {

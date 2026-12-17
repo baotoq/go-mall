@@ -2,11 +2,13 @@ package main
 
 import (
 	"flag"
+	"gomall/pkg/observe"
 	"log/slog"
 	"os"
 
 	"gomall/app/catalog/internal/conf"
 	"gomall/pkg/bootstrap"
+	"gomall/pkg/outbox"
 	"gomall/pkg/secrets"
 	pkgserver "gomall/pkg/server"
 
@@ -35,7 +37,7 @@ func init() {
 	flag.StringVar(&flagconf, "conf", "../../configs", "config path, eg: -conf config.yaml")
 }
 
-func newApp(logger *slog.Logger, gs *grpc.Server, hs *http.Server) *kratos.App {
+func newApp(logger *slog.Logger, gs *grpc.Server, hs *http.Server, ob *outbox.Client) *kratos.App {
 	return kratos.New(
 		kratos.ID(id),
 		kratos.Name(Name),
@@ -43,6 +45,8 @@ func newApp(logger *slog.Logger, gs *grpc.Server, hs *http.Server) *kratos.App {
 		kratos.Metadata(map[string]string{}),
 		kratos.Logger(logger),
 		kratos.Server(gs, hs),
+		kratos.BeforeStart(ob.Start),
+		kratos.AfterStop(ob.Stop),
 	)
 }
 
@@ -50,6 +54,11 @@ func main() {
 	flag.Parse()
 	logger := bootstrap.NewLogger(id, Name, Version)
 	klog.SetDefault(logger)
+	stopObserve, err := observe.Start("catalog", logger)
+	if err != nil {
+		panic(err)
+	}
+	defer stopObserve()
 
 	c := config.New(
 		config.WithSource(
@@ -90,7 +99,7 @@ func main() {
 		bc.Server.Auth.JwksUrl = sec.KeycloakJWKSURL
 	}
 
-	app, cleanup, err := wireApp(bc.Server, bc.Data, logger)
+	app, cleanup, err := wireApp(bc.Server, bc.Data, logger, daprClient)
 	if err != nil {
 		panic(err)
 	}

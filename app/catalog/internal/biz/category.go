@@ -43,11 +43,16 @@ type CategoryRepo interface {
 }
 
 type CategoryUsecase struct {
-	repo CategoryRepo
+	detailCache *ProductDetailCache
+	repo        CategoryRepo
 }
 
 func NewCategoryUsecase(repo CategoryRepo) *CategoryUsecase {
 	return &CategoryUsecase{repo: repo}
+}
+
+func NewCachedCategoryUsecase(repo CategoryRepo, cache *ProductDetailCache) *CategoryUsecase {
+	return &CategoryUsecase{repo: repo, detailCache: cache}
 }
 
 func (uc *CategoryUsecase) Create(ctx context.Context, c *Category) (*Category, error) {
@@ -63,11 +68,19 @@ func (uc *CategoryUsecase) Update(ctx context.Context, c *Category) (*Category, 
 }
 
 func (uc *CategoryUsecase) Delete(ctx context.Context, id uuid.UUID) error {
-	return uc.repo.Delete(ctx, id)
+	err := uc.repo.Delete(ctx, id)
+	if err == nil {
+		uc.detailCache.Clear()
+	}
+	return err
 }
 
 func (uc *CategoryUsecase) DeleteAll(ctx context.Context) (int, error) {
-	return uc.repo.DeleteAll(ctx)
+	count, err := uc.repo.DeleteAll(ctx)
+	if err == nil {
+		uc.detailCache.Clear()
+	}
+	return count, err
 }
 
 func (uc *CategoryUsecase) List(ctx context.Context, f ListCategoriesFilter) (*ListCategoriesResult, error) {

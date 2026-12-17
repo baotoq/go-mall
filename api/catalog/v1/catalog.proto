@@ -121,6 +121,7 @@ message UpdateProductRequest {
   string theme = 8;
   int32 stock = 9;
   string category_id = 10;
+  bool preserve_stock = 11; // Do not overwrite the current stock on metadata-only edits.
 }
 
 message DeleteProductRequest {

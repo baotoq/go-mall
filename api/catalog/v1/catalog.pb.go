@@ -563,6 +563,7 @@ type UpdateProductRequest struct {
 	Theme         string                 `protobuf:"bytes,8,opt,name=theme,proto3" json:"theme,omitempty"`
 	Stock         int32                  `protobuf:"varint,9,opt,name=stock,proto3" json:"stock,omitempty"`
 	CategoryId    string                 `protobuf:"bytes,10,opt,name=category_id,json=categoryId,proto3" json:"category_id,omitempty"`
+	PreserveStock bool                   `protobuf:"varint,11,opt,name=preserve_stock,json=preserveStock,proto3" json:"preserve_stock,omitempty"` // Do not overwrite the current stock on metadata-only edits.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -665,6 +666,13 @@ func (x *UpdateProductRequest) GetCategoryId() string {
 		return x.CategoryId
 	}
 	return ""
+}
+
+func (x *UpdateProductRequest) GetPreserveStock() bool {
+	if x != nil {
+		return x.PreserveStock
+	}
+	return false
 }
 
 type DeleteProductRequest struct {
@@ -1107,7 +1115,7 @@ const file_catalog_v1_catalog_proto_rawDesc = "" +
 	"\x05theme\x18\a \x01(\tR\x05theme\x12\x14\n" +
 	"\x05stock\x18\b \x01(\x05R\x05stock\x12\x1f\n" +
 	"\vcategory_id\x18\t \x01(\tR\n" +
-	"categoryId\"\x97\x02\n" +
+	"categoryId\"\xbe\x02\n" +
 	"\x14UpdateProductRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -1121,7 +1129,8 @@ const file_catalog_v1_catalog_proto_rawDesc = "" +
 	"\x05stock\x18\t \x01(\x05R\x05stock\x12\x1f\n" +
 	"\vcategory_id\x18\n" +
 	" \x01(\tR\n" +
-	"categoryId\"&\n" +
+	"categoryId\x12%\n" +
+	"\x0epreserve_stock\x18\v \x01(\bR\rpreserveStock\"&\n" +
 	"\x14DeleteProductRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"H\n" +
 	"\x15ListCategoriesRequest\x12\x12\n" +

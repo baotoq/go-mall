@@ -357,5 +357,7 @@ components:
                     format: int32
                 categoryId:
                     type: string
+                preserveStock:
+                    type: boolean
 tags:
     - name: CatalogService

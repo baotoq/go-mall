@@ -16,6 +16,10 @@ type Tx struct {
 	Category *CategoryClient
 	// Product is the client for interacting with the Product builders.
 	Product *ProductClient
+	// StockOrder is the client for interacting with the StockOrder builders.
+	StockOrder *StockOrderClient
+	// StockReservation is the client for interacting with the StockReservation builders.
+	StockReservation *StockReservationClient
 
 	// lazily loaded.
 	client     *Client
@@ -149,6 +153,8 @@ func (tx *Tx) Client() *Client {
 func (tx *Tx) init() {
 	tx.Category = NewCategoryClient(tx.config)
 	tx.Product = NewProductClient(tx.config)
+	tx.StockOrder = NewStockOrderClient(tx.config)
+	tx.StockReservation = NewStockReservationClient(tx.config)
 }
 
 // txDriver wraps the given dialect.Tx with a nop dialect.Driver implementation.

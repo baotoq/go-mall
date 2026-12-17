@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"entgo.io/ent"
+	"entgo.io/ent/dialect/entsql"
+	"entgo.io/ent/schema"
 	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
@@ -24,7 +26,7 @@ func (Product) Fields() []ent.Field {
 		field.String("currency").Default("USD").MaxLen(3),
 		field.String("image_url").Optional().Nillable(),
 		field.Enum("theme").Values("light", "dark").Default("light"),
-		field.Int("stock").Default(0),
+		field.Int("stock").NonNegative().Default(0),
 		field.UUID("category_id", uuid.UUID{}).Optional().Nillable(),
 		field.Time("created_at").Default(time.Now).Immutable(),
 		field.Time("updated_at").Default(time.Now).UpdateDefault(time.Now),
@@ -44,4 +46,8 @@ func (Product) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("category_id", "created_at"),
 	}
+}
+
+func (Product) Annotations() []schema.Annotation {
+	return []schema.Annotation{entsql.Checks(map[string]string{"product_stock_nonnegative": "stock >= 0"})}
 }
