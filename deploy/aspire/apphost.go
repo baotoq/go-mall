@@ -14,16 +14,18 @@ import (
 const daprVersion = "1.19.3"
 
 type service struct {
-	name     string
-	httpPort int
-	grpcPort int
-	daprHTTP int
-	daprGRPC int
+	name        string
+	httpPort    int
+	grpcPort    int
+	daprHTTP    int
+	daprGRPC    int
+	dedicatedDB bool
 }
 
 func main() {
 	daprd := daprRuntime()
-	if os.Getenv("GOMALL_E2E_OWNED_STACK") == "1" {
+	ownedE2E := os.Getenv("GOMALL_E2E_OWNED_STACK") == "1"
+	if ownedE2E {
 		version, err := exec.Command(daprd, "--version").Output()
 		if err != nil || strings.TrimSpace(string(version)) != daprVersion {
 			log.Fatalf("E2E requires daprd %s; install the matching runtime or set DAPRD_PATH", daprVersion)
@@ -111,6 +113,12 @@ func main() {
 		WithImageTag("7-alpine").
 		WithoutHttpsCertificate()
 
+	realmFile := "../keycloak/realm-export.json"
+	if ownedE2E {
+		if fixtureRealm := os.Getenv("GOMALL_E2E_REALM_FILE"); fixtureRealm != "" {
+			realmFile = fixtureRealm
+		}
+	}
 	keycloak := builder.AddContainer("keycloak", "keycloak/keycloak").
 		WithImageRegistry("quay.io").
 		WithImageTag("26.3.3").
@@ -118,7 +126,7 @@ func main() {
 		WithEnvironment("KC_BOOTSTRAP_ADMIN_USERNAME", "admin").
 		WithEnvironment("KC_BOOTSTRAP_ADMIN_PASSWORD", "admin").
 		WithEnvironment("JAVA_OPTS_APPEND", "-Xms64m -Xmx256m").
-		WithBindMount("../keycloak/realm-export.json", "/opt/keycloak/data/import/realm-export.json", aspire.BindMountIsReadOnly(true)).
+		WithBindMount(realmFile, "/opt/keycloak/data/import/realm-export.json", aspire.BindMountIsReadOnly(true)).
 		WithHttpEndpoint(aspire.HttpEndpointPort(port(8080)), aspire.HttpEndpointTargetPort(8080)).
 		WithHttpHealthCheck(aspire.HttpHealthCheckPath("/realms/gomall/protocol/openid-connect/certs"))
 
@@ -140,12 +148,23 @@ func main() {
 		WithHttpHealthCheck(aspire.HttpHealthCheckEndpointName("health"), aspire.HttpHealthCheckPath("/healthz"))
 
 	apps := make(map[string]aspire.GoAppResource)
-	for _, svc := range []service{
+	services := []service{
 		{name: "catalog", httpPort: 8001, grpcPort: 9001, daprHTTP: 13501, daprGRPC: 15001},
 		{name: "cart", httpPort: 8002, grpcPort: 9002, daprHTTP: 13502, daprGRPC: 15002},
 		{name: "payment", httpPort: 8003, grpcPort: 9003, daprHTTP: 13503, daprGRPC: 15003},
 		{name: "order", httpPort: 8004, grpcPort: 9004, daprHTTP: 13504, daprGRPC: 15004},
-	} {
+		{name: "identity", httpPort: 8005, daprHTTP: 13505, daprGRPC: 15007, dedicatedDB: true},
+		{name: "shipping", httpPort: 8007, daprHTTP: 13507, daprGRPC: 15009, dedicatedDB: true},
+		{name: "notification", httpPort: 8008, daprHTTP: 13508, daprGRPC: 15010, dedicatedDB: true},
+		{name: "reviews", httpPort: 8013, daprHTTP: 13513, daprGRPC: 15015, dedicatedDB: true},
+		{name: "wishlist", httpPort: 8014, daprHTTP: 13514, daprGRPC: 15017, dedicatedDB: true},
+		{name: "recommendation", httpPort: 8015, daprHTTP: 13515, daprGRPC: 15019, dedicatedDB: true},
+		{name: "returns", httpPort: 8016, daprHTTP: 13516, daprGRPC: 15018, dedicatedDB: true},
+	}
+	if os.Getenv("GOMALL_LOCAL_REPORTING") == "1" {
+		services = append(services, service{name: "reporting", httpPort: 8024, daprHTTP: 13524, daprGRPC: 15024, dedicatedDB: true})
+	}
+	for _, svc := range services {
 		sidecar := builder.AddExecutable(svc.name+"-dapr", daprd, ".", []string{
 			"--app-id", svc.name,
 			"--app-port", strconv.Itoa(port(svc.httpPort)),
@@ -176,17 +195,85 @@ func main() {
 		app := builder.AddGoApp(svc.name, "../..", aspire.AddGoAppPackagePath("./app/"+svc.name+"/cmd/server")).
 			WithAppArgs([]any{"-conf", configDir}).
 			WithHttpEndpoint(aspire.HttpEndpointPort(port(svc.httpPort)), aspire.HttpEndpointIsProxied(false), aspire.HttpEndpointEnv("GOMALL_HTTP_PORT")).
-			WithEndpoint(aspire.EndpointName("grpc"), aspire.EndpointPort(port(svc.grpcPort)), aspire.EndpointIsProxied(false), aspire.EndpointEnv("GOMALL_GRPC_PORT")).
 			WithHttpHealthCheck(aspire.HttpHealthCheckPath("/healthz")).
 			WithEnvironment("DAPR_GRPC_PORT", strconv.Itoa(port(svc.daprGRPC))).
-			WaitFor(mall).
-			WaitFor(sidecar)
-		if svc.name == "catalog" || svc.name == "payment" || svc.name == "order" {
-			app.WaitFor(keycloak)
+			WaitFor(sidecar).
+			WaitFor(keycloak)
+		if os.Getenv("GOMALL_E2E_OWNED_STACK") != "1" {
+			if os.Getenv("GOMALL_LOCAL_METRICS") == "1" {
+				app.WithEnvironment("GOMALL_METRICS_ADDR", loopback(20000+svc.httpPort-8000))
+			}
+			if endpoint := os.Getenv("GOMALL_OTLP_ENDPOINT"); endpoint != "" {
+				app.WithEnvironment("GOMALL_OTLP_ENDPOINT", endpoint)
+			}
+		}
+		if svc.grpcPort != 0 {
+			app.WithEndpoint(aspire.EndpointName("grpc"), aspire.EndpointPort(port(svc.grpcPort)), aspire.EndpointIsProxied(false), aspire.EndpointEnv("GOMALL_GRPC_PORT"))
+		}
+		if svc.dedicatedDB {
+			app.WaitFor(postgres.AddDatabase(svc.name+"-db")).
+				WithEnvironment("KEYCLOAK_INTERNAL_URL", keycloak.GetEndpoint("http"))
+		} else {
+			// Keep the original fixture DB for legacy service recovery tests.
+			app.WaitFor(mall)
+		}
+		switch svc.name {
+		case "catalog":
+			fixtures := "0"
+			if ownedE2E {
+				fixtures = "1"
+			}
+			app.WithEnvironment("GOMALL_ENABLE_LOCAL_FIXTURES", fixtures).
+				WithEnvironment("KEYCLOAK_INTERNAL_URL", keycloak.GetEndpoint("http"))
+			// Local fixture stack uses PostgreSQL; don't inherit a remote index.
+			app.WithEnvironment("MEILISEARCH_URL", "").
+				WithEnvironment("MEILISEARCH_API_KEY", "")
+		case "reviews", "returns":
+			app.WithEnvironment("ORDER_GRPC_ADDR", loopback(9004)).WaitFor(apps["order"])
+		case "identity":
+			app.WithEnvironment("IDENTITY_ENABLE_RELAY", "true")
+		case "shipping":
+			app.WithEnvironment("SHIPPING_ENABLE_SIMULATOR", "true")
+		case "notification":
+			// Local capture only, even if the parent shell enables delivery.
+			app.WithEnvironment("NOTIFICATION_ENABLE_SMTP", "false").
+				WithEnvironment("NOTIFICATION_ENABLE_WEBHOOK", "false")
+		}
+		if svc.name == "order" {
+			app.WithEnvironment("CATALOG_GRPC_ADDR", loopback(9001)).
+				WithEnvironment("KEYCLOAK_INTERNAL_URL", keycloak.GetEndpoint("http")).
+				WaitFor(apps["catalog"])
 		}
 		apps[svc.name] = app
 	}
 
+	if os.Getenv("GOMALL_LOCAL_GATEWAY") == "1" {
+		gateway := builder.AddGoApp("gateway", "../..", aspire.AddGoAppPackagePath("./app/gateway/cmd/server")).
+			WithHttpEndpoint(aspire.HttpEndpointPort(port(8017)), aspire.HttpEndpointIsProxied(false), aspire.HttpEndpointEnv("GOMALL_HTTP_PORT")).
+			WithHttpHealthCheck(aspire.HttpHealthCheckPath("/healthz")).
+			WithEnvironment("GATEWAY_KEYCLOAK_ORIGIN", "http://"+loopback(8080)).
+			WithEnvironment("KEYCLOAK_INTERNAL_URL", keycloak.GetEndpoint("http")).
+			WaitFor(keycloak)
+		if os.Getenv("GOMALL_E2E_OWNED_STACK") != "1" {
+			if os.Getenv("GOMALL_LOCAL_METRICS") == "1" {
+				gateway.WithEnvironment("GOMALL_METRICS_ADDR", loopback(20017))
+			}
+			if endpoint := os.Getenv("GOMALL_OTLP_ENDPOINT"); endpoint != "" {
+				gateway.WithEnvironment("GOMALL_OTLP_ENDPOINT", endpoint)
+			}
+		}
+		for _, target := range []struct {
+			name, env string
+			base      int
+		}{
+			{"catalog", "CATALOG", 8001}, {"cart", "CART", 8002}, {"order", "ORDER", 8004},
+			{"identity", "IDENTITY", 8005}, {"shipping", "SHIPPING", 8007}, {"reviews", "REVIEWS", 8013},
+			{"wishlist", "WISHLIST", 8014}, {"recommendation", "RECOMMENDATION", 8015}, {"returns", "RETURNS", 8016},
+		} {
+			gateway.WithEnvironment("GATEWAY_"+target.env+"_ORIGIN", "http://"+loopback(target.base)).
+				WaitFor(apps[target.name])
+		}
+	}
 	web := builder.AddNextJsApp("web", "../../app/web").
 		WithNpm(aspire.NpmInstallCommand("ci"), aspire.NpmInstall(os.Getenv("GOMALL_E2E_OWNED_STACK") != "1")).
 		WithHttpEndpoint(aspire.HttpEndpointPort(port(3000)), aspire.HttpEndpointEnv("PORT")).
@@ -197,11 +284,28 @@ func main() {
 		WithEnvironment("AUTH_URL", "http://localhost:"+strconv.Itoa(port(3000))).
 		WithEnvironment("NEXT_PUBLIC_API_URL", apps["catalog"].GetEndpoint("http")).
 		WithEnvironment("NEXT_PUBLIC_CART_API_URL", apps["cart"].GetEndpoint("http")).
+		WithEnvironment("IDENTITY_API_URL", apps["identity"].GetEndpoint("http")).
+		WithEnvironment("NOTIFICATION_API_URL", apps["notification"].GetEndpoint("http")).
+		WithEnvironment("REVIEW_API_URL", apps["reviews"].GetEndpoint("http")).
+		WithEnvironment("WISHLIST_API_URL", apps["wishlist"].GetEndpoint("http")).
+		WithEnvironment("RECOMMENDATION_API_URL", apps["recommendation"].GetEndpoint("http")).
+		WithEnvironment("RETURNS_API_URL", apps["returns"].GetEndpoint("http")).
+		WithEnvironment("NEXT_TELEMETRY_DISABLED", "1").
 		WaitFor(keycloak).
 		WaitFor(apps["catalog"]).
 		WaitFor(apps["cart"]).
 		WaitFor(apps["order"]).
-		WaitFor(apps["payment"])
+		WaitFor(apps["payment"]).
+		WaitFor(apps["identity"]).
+		WaitFor(apps["notification"]).
+		WaitFor(apps["reviews"]).
+		WaitFor(apps["wishlist"]).
+		WaitFor(apps["recommendation"]).
+		WaitFor(apps["returns"])
+
+	if reporting, ok := apps["reporting"]; ok {
+		web.WithEnvironment("REPORTING_API_URL", reporting.GetEndpoint("http")).WaitFor(reporting)
+	}
 
 	var webOrderEndpoint any = apps["order"].GetEndpoint("http")
 	if proxy := os.Getenv("GOMALL_E2E_ORDER_PROXY_URL"); profile == "recovery" && proxy != "" {

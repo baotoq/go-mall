@@ -134,7 +134,7 @@ verify-saga-config:
 .PHONY: dev
 # start the local stack in Aspire
 dev:
-	$(ASPIRE) run --apphost deploy/aspire/apphost.go $(ASPIRE_RUN_FLAGS)
+	ASPIRE_CLI_TELEMETRY_OPTOUT=true ASPIRE_DASHBOARD_TELEMETRY_OPTOUT=true DOTNET_CLI_TELEMETRY_OPTOUT=1 $(ASPIRE) run --apphost deploy/aspire/apphost.go $(ASPIRE_RUN_FLAGS)
 
 .PHONY: all
 # generate all
