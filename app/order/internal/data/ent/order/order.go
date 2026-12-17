@@ -22,10 +22,14 @@ const (
 	FieldItems = "items"
 	// FieldTotalCents holds the string denoting the total_cents field in the database.
 	FieldTotalCents = "total_cents"
+	// FieldPriceSnapshot holds the string denoting the price_snapshot field in the database.
+	FieldPriceSnapshot = "price_snapshot"
 	// FieldCurrency holds the string denoting the currency field in the database.
 	FieldCurrency = "currency"
 	// FieldStatus holds the string denoting the status field in the database.
 	FieldStatus = "status"
+	// FieldStockReserved holds the string denoting the stock_reserved field in the database.
+	FieldStockReserved = "stock_reserved"
 	// FieldPaymentID holds the string denoting the payment_id field in the database.
 	FieldPaymentID = "payment_id"
 	// FieldWorkflowInstanceID holds the string denoting the workflow_instance_id field in the database.
@@ -45,8 +49,10 @@ var Columns = []string{
 	FieldSessionID,
 	FieldItems,
 	FieldTotalCents,
+	FieldPriceSnapshot,
 	FieldCurrency,
 	FieldStatus,
+	FieldStockReserved,
 	FieldPaymentID,
 	FieldWorkflowInstanceID,
 	FieldCreatedAt,
@@ -78,6 +84,8 @@ var (
 	DefaultStatus string
 	// StatusValidator is a validator for the "status" field. It is called by the builders before save.
 	StatusValidator func(string) error
+	// DefaultStockReserved holds the default value on creation for the "stock_reserved" field.
+	DefaultStockReserved bool
 	// PaymentIDValidator is a validator for the "payment_id" field. It is called by the builders before save.
 	PaymentIDValidator func(string) error
 	// WorkflowInstanceIDValidator is a validator for the "workflow_instance_id" field. It is called by the builders before save.
@@ -123,6 +131,11 @@ func ByCurrency(opts ...sql.OrderTermOption) OrderOption {
 // ByStatus orders the results by the status field.
 func ByStatus(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldStatus, opts...).ToFunc()
+}
+
+// ByStockReserved orders the results by the stock_reserved field.
+func ByStockReserved(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldStockReserved, opts...).ToFunc()
 }
 
 // ByPaymentID orders the results by the payment_id field.

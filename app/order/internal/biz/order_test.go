@@ -33,7 +33,7 @@ func TestOrderUsecase_CreateRejectsOverflow(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := newStubOrderRepo()
 			outbox := &recordingOutbox{}
-			uc := biz.NewOrderUsecase(repo, outbox)
+			uc := biz.NewOrderUsecase(repo, outbox, catalogPrices{})
 			_, err := uc.Create(t.Context(), &biz.Order{Items: tc.items})
 			require.ErrorContains(t, err, "order total is too large")
 			require.Empty(t, repo.orders)
@@ -92,10 +92,26 @@ func (r *stubOrderRepo) ListByUser(_ context.Context, userID, status string, _, 
 	return out, len(out), nil
 }
 
-func (r *stubOrderRepo) UpdateStatus(_ context.Context, id uuid.UUID, status string) (*biz.Order, error) {
+func (r *stubOrderRepo) RecordReservation(_ context.Context, id uuid.UUID) error {
+	r.orders[id].StockReserved = true
+	return nil
+}
+
+func (r *stubOrderRepo) Transition(_ context.Context, id uuid.UUID, from, status string, emit func(biz.TxExecer) error) (*biz.Order, error) {
 	o, ok := r.orders[id]
 	if !ok {
 		return nil, biz.ErrOrderNotFound
+	}
+	if o.Status != from {
+		return nil, biz.ErrOrderCannotCancel
+	}
+	if emit != nil {
+		if err := emit(nil); err != nil {
+			return nil, err
+		}
+	}
+	if status == "CANCELLED" {
+		o.StockReserved = false
 	}
 	o.Status = status
 	o.UpdatedAt = time.Now()
@@ -103,10 +119,15 @@ func (r *stubOrderRepo) UpdateStatus(_ context.Context, id uuid.UUID, status str
 	return &cp, nil
 }
 
-func (r *stubOrderRepo) MarkPaid(_ context.Context, id uuid.UUID, paymentID string) (*biz.Order, error) {
+func (r *stubOrderRepo) MarkPaid(_ context.Context, id uuid.UUID, paymentID string, emit func(biz.TxExecer) error) (*biz.Order, error) {
 	o, ok := r.orders[id]
 	if !ok {
 		return nil, biz.ErrOrderNotFound
+	}
+	if emit != nil {
+		if err := emit(nil); err != nil {
+			return nil, err
+		}
 	}
 	o.PaymentID = paymentID
 	o.Status = "PAID"
@@ -134,7 +155,7 @@ func (s *stubOutbox) PublishWithOpts(_ context.Context, _ biz.TxExecer, _ string
 }
 
 func TestOrderUsecase_Create_setsPendingAndComputesTotals(t *testing.T) {
-	uc := biz.NewOrderUsecase(newStubOrderRepo(), &stubOutbox{})
+	uc := biz.NewOrderUsecase(newStubOrderRepo(), &stubOutbox{}, catalogPrices{"p1": 100, "p2": 50})
 
 	got, err := uc.Create(context.Background(), &biz.Order{
 		UserID:    "u1",
@@ -154,7 +175,7 @@ func TestOrderUsecase_Create_setsPendingAndComputesTotals(t *testing.T) {
 }
 
 func TestOrderUsecase_Create_emptyItemsRejected(t *testing.T) {
-	uc := biz.NewOrderUsecase(newStubOrderRepo(), &stubOutbox{})
+	uc := biz.NewOrderUsecase(newStubOrderRepo(), &stubOutbox{}, catalogPrices{"p1": 100, "p2": 50})
 
 	_, err := uc.Create(context.Background(), &biz.Order{UserID: "u1", SessionID: "s1"})
 
@@ -163,7 +184,7 @@ func TestOrderUsecase_Create_emptyItemsRejected(t *testing.T) {
 
 func TestOrderUsecase_Cancel_pendingTransitions(t *testing.T) {
 	repo := newStubOrderRepo()
-	uc := biz.NewOrderUsecase(repo, &stubOutbox{})
+	uc := biz.NewOrderUsecase(repo, &stubOutbox{}, catalogPrices{"p1": 10, "p2": 20})
 	created, _ := uc.Create(context.Background(), &biz.Order{
 		UserID:    "u1",
 		SessionID: "s1",
@@ -178,7 +199,7 @@ func TestOrderUsecase_Cancel_pendingTransitions(t *testing.T) {
 
 func TestOrderUsecase_Cancel_paidRejected(t *testing.T) {
 	repo := newStubOrderRepo()
-	uc := biz.NewOrderUsecase(repo, &stubOutbox{})
+	uc := biz.NewOrderUsecase(repo, &stubOutbox{}, catalogPrices{"p1": 10, "p2": 20})
 	created, _ := uc.Create(context.Background(), &biz.Order{
 		UserID:    "u1",
 		SessionID: "s1",
@@ -193,7 +214,7 @@ func TestOrderUsecase_Cancel_paidRejected(t *testing.T) {
 
 func TestOrderUsecase_MarkPaid_setsPaidAndPaymentID(t *testing.T) {
 	repo := newStubOrderRepo()
-	uc := biz.NewOrderUsecase(repo, &stubOutbox{})
+	uc := biz.NewOrderUsecase(repo, &stubOutbox{}, catalogPrices{"p1": 10, "p2": 20})
 	created, _ := uc.Create(context.Background(), &biz.Order{
 		UserID:    "u1",
 		SessionID: "s1",
@@ -209,7 +230,7 @@ func TestOrderUsecase_MarkPaid_setsPaidAndPaymentID(t *testing.T) {
 
 func TestOrderUsecase_MarkPaid_alreadyPaidRejected(t *testing.T) {
 	repo := newStubOrderRepo()
-	uc := biz.NewOrderUsecase(repo, &stubOutbox{})
+	uc := biz.NewOrderUsecase(repo, &stubOutbox{}, catalogPrices{"p1": 10, "p2": 20})
 	created, _ := uc.Create(context.Background(), &biz.Order{
 		UserID:    "u1",
 		SessionID: "s1",
@@ -224,7 +245,7 @@ func TestOrderUsecase_MarkPaid_alreadyPaidRejected(t *testing.T) {
 
 func TestOrderUsecase_UpdateStatus_invalidStatusRejected(t *testing.T) {
 	repo := newStubOrderRepo()
-	uc := biz.NewOrderUsecase(repo, &stubOutbox{})
+	uc := biz.NewOrderUsecase(repo, &stubOutbox{}, catalogPrices{"p1": 10, "p2": 20})
 	created, _ := uc.Create(context.Background(), &biz.Order{
 		UserID:    "u1",
 		SessionID: "s1",
@@ -239,7 +260,7 @@ func TestOrderUsecase_UpdateStatus_invalidStatusRejected(t *testing.T) {
 
 func TestOrderUsecase_ListOrders_filterByStatus(t *testing.T) {
 	repo := newStubOrderRepo()
-	uc := biz.NewOrderUsecase(repo, &stubOutbox{})
+	uc := biz.NewOrderUsecase(repo, &stubOutbox{}, catalogPrices{"p1": 10, "p2": 20})
 
 	_, _ = uc.Create(context.Background(), &biz.Order{
 		UserID:    "u1",

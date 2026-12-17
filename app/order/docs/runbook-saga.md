@@ -97,29 +97,59 @@ New `Checkout` calls will return `501 Unimplemented`. Callers must use `CreateOr
 
 ---
 
-### 4. Outbox backed up (outbox_pending_gauge > 100 for > 5 min)
+### 4. Outbox backed up
 
-**Symptom:** `outbox_pending_gauge` stays above 100 for more than 5 minutes. Payment requests are delayed, which can cause saga per-attempt timeouts to fire before the payment service processes the request — leading to spurious retries or cancellations.
+Scrape `GET /metrics` via a loopback collector on the Order and Payment
+HTTP ports. Do not expose this route through a public proxy. The handlers
+only serve Prometheus text locally; they never push telemetry.
 
-**Diagnose:**
+- Alert if `outbox_relay_lag_seconds > 60` or `outbox_pending_gauge > 100`
+  persists for five minutes. Both gauges describe the whole database queue;
+  use max rather than sum for replicas pointing to the same DB. Pending
+  includes retry backoff but excludes delivered and exhausted rows. A failed
+  DB read returns HTTP 503, not zero lag.
+- `inbox_dedup_hit_ratio` counts completed duplicates divided by successful
+  claims since this process started, including in-flight claims in the
+  denominator. To measure the recent hit ratio for a given service, divide
+  `sum(rate(inbox_dedup_hits_total[5m]))` by
+  `sum(rate(inbox_claims_total[5m]))` with the same job filter and a nonzero
+  denominator. A surge may indicate lost acknowledgments.
+
+Inspect the broker, Dapr sidecar health and queue before restarting anything:
+
 ```sql
-SELECT topic, count(*)
+SELECT topic, count(*), min(created_at) AS oldest, max(retry_count) AS retries
 FROM outbox_messages
-WHERE sent_at IS NULL
-GROUP BY topic
-ORDER BY count DESC;
+WHERE processed_at IS NULL
+GROUP BY topic;
+-- Dead letters are marked processed with a non-null error. Inspect these
+-- separately, even after the pending queue drains.
+SELECT id, topic, retry_count, processed_at
+FROM outbox_messages
+WHERE processed_at IS NOT NULL AND last_error IS NOT NULL
+ORDER BY processed_at DESC LIMIT 100;
 ```
 
-**Fix:**
-```bash
-kubectl rollout restart deployment/order
-```
+The relay retries automatically up to its configured limit (default five
+attempts). Restore broker connectivity and watch pending lag drain. Restarting
+the relay does **not** reopen exhausted rows. Investigate exhausted records
+before the sweeper removes them (default retention: 24 hours); capture their
+IDs and correlate the consumer inbox and domain state. A publish timeout can
+mean a successful delivery, not a failed side effect. Reconcile with the owner
+before replaying payment events or any event whose inbox record has expired.
+Never delete inbox rows to force replay.
 
-The outbox relay restarts and resumes processing from the last unpublished row. Rows are not lost — they remain in Postgres until `sent_at` is set.
+After fixing the root cause and confirming a single replay is safe, use an
+approved operator transaction on the producer database. Bind `$1` to the
+original message ID. Require exactly one returned row, retain the same ID,
+topic, headers and payload, and verify downstream state afterward.
 
-If the backlog does not clear within 2 minutes after restart, check the Dapr sidecar logs for pubsub errors:
-```bash
-kubectl logs deployment/order -c daprd -n go-mall --tail=100
+```sql
+UPDATE outbox_messages
+SET processed_at = NULL, retry_count = 0, next_attempt_at = clock_timestamp(),
+    last_error = NULL
+WHERE id = $1 AND processed_at IS NOT NULL AND last_error IS NOT NULL
+RETURNING id, topic;
 ```
 
 ---

@@ -12,6 +12,7 @@ import (
 	"gomall/app/order/internal/data/ent/predicate"
 	"gomall/app/order/internal/data/ent/schema"
 	"gomall/app/order/internal/data/ent/workflowdeadletterevent"
+	"gomall/pkg/pricing"
 	"sync"
 	"time"
 
@@ -1045,8 +1046,10 @@ type OrderMutation struct {
 	appenditems          []schema.OrderItem
 	total_cents          *int64
 	addtotal_cents       *int64
+	price_snapshot       **pricing.Snapshot
 	currency             *string
 	status               *string
+	stock_reserved       *bool
 	payment_id           *string
 	workflow_instance_id *string
 	created_at           *time.Time
@@ -1354,6 +1357,55 @@ func (m *OrderMutation) ResetTotalCents() {
 	m.addtotal_cents = nil
 }
 
+// SetPriceSnapshot sets the "price_snapshot" field.
+func (m *OrderMutation) SetPriceSnapshot(pr *pricing.Snapshot) {
+	m.price_snapshot = &pr
+}
+
+// PriceSnapshot returns the value of the "price_snapshot" field in the mutation.
+func (m *OrderMutation) PriceSnapshot() (r *pricing.Snapshot, exists bool) {
+	v := m.price_snapshot
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPriceSnapshot returns the old "price_snapshot" field's value of the Order entity.
+// If the Order object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OrderMutation) OldPriceSnapshot(ctx context.Context) (v *pricing.Snapshot, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPriceSnapshot is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPriceSnapshot requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPriceSnapshot: %w", err)
+	}
+	return oldValue.PriceSnapshot, nil
+}
+
+// ClearPriceSnapshot clears the value of the "price_snapshot" field.
+func (m *OrderMutation) ClearPriceSnapshot() {
+	m.price_snapshot = nil
+	m.clearedFields[order.FieldPriceSnapshot] = struct{}{}
+}
+
+// PriceSnapshotCleared returns if the "price_snapshot" field was cleared in this mutation.
+func (m *OrderMutation) PriceSnapshotCleared() bool {
+	_, ok := m.clearedFields[order.FieldPriceSnapshot]
+	return ok
+}
+
+// ResetPriceSnapshot resets all changes to the "price_snapshot" field.
+func (m *OrderMutation) ResetPriceSnapshot() {
+	m.price_snapshot = nil
+	delete(m.clearedFields, order.FieldPriceSnapshot)
+}
+
 // SetCurrency sets the "currency" field.
 func (m *OrderMutation) SetCurrency(s string) {
 	m.currency = &s
@@ -1424,6 +1476,42 @@ func (m *OrderMutation) OldStatus(ctx context.Context) (v string, err error) {
 // ResetStatus resets all changes to the "status" field.
 func (m *OrderMutation) ResetStatus() {
 	m.status = nil
+}
+
+// SetStockReserved sets the "stock_reserved" field.
+func (m *OrderMutation) SetStockReserved(b bool) {
+	m.stock_reserved = &b
+}
+
+// StockReserved returns the value of the "stock_reserved" field in the mutation.
+func (m *OrderMutation) StockReserved() (r bool, exists bool) {
+	v := m.stock_reserved
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldStockReserved returns the old "stock_reserved" field's value of the Order entity.
+// If the Order object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OrderMutation) OldStockReserved(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldStockReserved is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldStockReserved requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldStockReserved: %w", err)
+	}
+	return oldValue.StockReserved, nil
+}
+
+// ResetStockReserved resets all changes to the "stock_reserved" field.
+func (m *OrderMutation) ResetStockReserved() {
+	m.stock_reserved = nil
 }
 
 // SetPaymentID sets the "payment_id" field.
@@ -1630,7 +1718,7 @@ func (m *OrderMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *OrderMutation) Fields() []string {
-	fields := make([]string, 0, 10)
+	fields := make([]string, 0, 12)
 	if m.user_id != nil {
 		fields = append(fields, order.FieldUserID)
 	}
@@ -1643,11 +1731,17 @@ func (m *OrderMutation) Fields() []string {
 	if m.total_cents != nil {
 		fields = append(fields, order.FieldTotalCents)
 	}
+	if m.price_snapshot != nil {
+		fields = append(fields, order.FieldPriceSnapshot)
+	}
 	if m.currency != nil {
 		fields = append(fields, order.FieldCurrency)
 	}
 	if m.status != nil {
 		fields = append(fields, order.FieldStatus)
+	}
+	if m.stock_reserved != nil {
+		fields = append(fields, order.FieldStockReserved)
 	}
 	if m.payment_id != nil {
 		fields = append(fields, order.FieldPaymentID)
@@ -1677,10 +1771,14 @@ func (m *OrderMutation) Field(name string) (ent.Value, bool) {
 		return m.Items()
 	case order.FieldTotalCents:
 		return m.TotalCents()
+	case order.FieldPriceSnapshot:
+		return m.PriceSnapshot()
 	case order.FieldCurrency:
 		return m.Currency()
 	case order.FieldStatus:
 		return m.Status()
+	case order.FieldStockReserved:
+		return m.StockReserved()
 	case order.FieldPaymentID:
 		return m.PaymentID()
 	case order.FieldWorkflowInstanceID:
@@ -1706,10 +1804,14 @@ func (m *OrderMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldItems(ctx)
 	case order.FieldTotalCents:
 		return m.OldTotalCents(ctx)
+	case order.FieldPriceSnapshot:
+		return m.OldPriceSnapshot(ctx)
 	case order.FieldCurrency:
 		return m.OldCurrency(ctx)
 	case order.FieldStatus:
 		return m.OldStatus(ctx)
+	case order.FieldStockReserved:
+		return m.OldStockReserved(ctx)
 	case order.FieldPaymentID:
 		return m.OldPaymentID(ctx)
 	case order.FieldWorkflowInstanceID:
@@ -1755,6 +1857,13 @@ func (m *OrderMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetTotalCents(v)
 		return nil
+	case order.FieldPriceSnapshot:
+		v, ok := value.(*pricing.Snapshot)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPriceSnapshot(v)
+		return nil
 	case order.FieldCurrency:
 		v, ok := value.(string)
 		if !ok {
@@ -1768,6 +1877,13 @@ func (m *OrderMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetStatus(v)
+		return nil
+	case order.FieldStockReserved:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetStockReserved(v)
 		return nil
 	case order.FieldPaymentID:
 		v, ok := value.(string)
@@ -1845,6 +1961,9 @@ func (m *OrderMutation) ClearedFields() []string {
 	if m.FieldCleared(order.FieldItems) {
 		fields = append(fields, order.FieldItems)
 	}
+	if m.FieldCleared(order.FieldPriceSnapshot) {
+		fields = append(fields, order.FieldPriceSnapshot)
+	}
 	if m.FieldCleared(order.FieldPaymentID) {
 		fields = append(fields, order.FieldPaymentID)
 	}
@@ -1867,6 +1986,9 @@ func (m *OrderMutation) ClearField(name string) error {
 	switch name {
 	case order.FieldItems:
 		m.ClearItems()
+		return nil
+	case order.FieldPriceSnapshot:
+		m.ClearPriceSnapshot()
 		return nil
 	case order.FieldPaymentID:
 		m.ClearPaymentID()
@@ -1894,11 +2016,17 @@ func (m *OrderMutation) ResetField(name string) error {
 	case order.FieldTotalCents:
 		m.ResetTotalCents()
 		return nil
+	case order.FieldPriceSnapshot:
+		m.ResetPriceSnapshot()
+		return nil
 	case order.FieldCurrency:
 		m.ResetCurrency()
 		return nil
 	case order.FieldStatus:
 		m.ResetStatus()
+		return nil
+	case order.FieldStockReserved:
+		m.ResetStockReserved()
 		return nil
 	case order.FieldPaymentID:
 		m.ResetPaymentID()

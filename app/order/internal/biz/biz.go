@@ -10,8 +10,8 @@ import (
 )
 
 var ProviderSet = wire.NewSet(
-	NewOrderUsecase,
-	NewCheckoutUsecase,
+	NewFXOrderUsecase,
+	NewFXCheckoutUsecase,
 	ProvideSagaConfig,
 	NewWorkflowRegistry,
 	NewPurgeService,
@@ -64,16 +64,20 @@ func ProvideSagaConfig(c *conf.Saga) SagaConfig {
 	return cfg
 }
 
-// NewWorkflowRegistry builds a *workflow.Registry with all four saga activities
-// and the OrderSaga workflow registered. The registry is passed to the
-// WorkflowWorker (Step 6.3) to start the worker.
+// NewWorkflowRegistry keeps legacy histories replayable while scheduling stock-aware checkouts.
 func NewWorkflowRegistry(uc *OrderUsecase, completedRepo CompletedWorkflowRepo, cfg SagaConfig) (*workflow.Registry, error) {
 	r := workflow.NewRegistry()
 
-	if err := r.AddWorkflowN("OrderSaga", NewOrderSagaWorkflow(cfg)); err != nil {
+	if err := r.AddWorkflowN("OrderSaga", legacyOrderSagaWorkflow(cfg)); err != nil {
 		return nil, err
 	}
-	if err := r.AddActivityN(activityCreateOrder, NewCreateOrderActivity(uc)); err != nil {
+	if err := r.AddWorkflowN(stockSagaName, NewOrderSagaWorkflow(cfg)); err != nil {
+		return nil, err
+	}
+	if err := r.AddActivityN(activityCreateStockOrder, NewCreateOrderActivity(uc)); err != nil {
+		return nil, err
+	}
+	if err := r.AddActivityN(activityCreateOrder, createOrderActivity(uc, false)); err != nil {
 		return nil, err
 	}
 	if err := r.AddActivityN(activityPublishPaymentRequested, NewPublishPaymentRequestedActivity(uc)); err != nil {

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"time"
 
+	"gomall/pkg/pricing"
+
 	"github.com/dapr/durabletask-go/task"
 	"github.com/dapr/durabletask-go/workflow"
 )
@@ -12,6 +14,8 @@ import (
 // Activity name constants — must match names registered in the workflow registry.
 const (
 	activityCreateOrder             = "CreateOrderActivity"
+	activityCreateStockOrder        = "CreateStockOrderActivity"
+	stockSagaName                   = "OrderSagaV2"
 	activityPublishPaymentRequested = "PublishPaymentRequestedActivity"
 	activityCancelOrder             = "CancelOrderActivity"
 	activityMarkPaid                = "MarkPaidActivity"
@@ -19,12 +23,19 @@ const (
 
 // CheckoutInput is the workflow input for the OrderSaga.
 type CheckoutInput struct {
-	IdempotencyKey string
-	UserID         string
-	SessionID      string
-	Currency       string
-	Items          []CheckoutItem
-	TotalCents     int64
+	DisplayCurrency    string `json:",omitempty"`
+	DisplayLocale      string `json:",omitempty"`
+	FXQuoteToken       string `json:",omitempty"`
+	CouponCode         string `json:",omitempty"`
+	CouponQuoteToken   string `json:",omitempty"`
+	ExpectedTotalCents *int64
+	PriceSnapshot      *pricing.Snapshot
+	IdempotencyKey     string
+	UserID             string
+	SessionID          string
+	Currency           string
+	Items              []CheckoutItem
+	TotalCents         int64
 }
 
 // CheckoutItem is a single item in a checkout.
@@ -47,6 +58,7 @@ type CheckoutResult struct {
 // Subscriber merges payment.completed + payment.failed into a single
 // "payment-result-{N}" workflow event.
 type PaymentResult struct {
+	OrderID    string `json:"order_id,omitempty"`
 	Success    bool   `json:"success"`
 	PaymentID  string `json:"payment_id,omitempty"`
 	ReasonCode string `json:"reason_code,omitempty"`
@@ -88,9 +100,9 @@ type PaymentRequestedInput struct {
 	Attempt    int32
 }
 
-// NewOrderSagaWorkflow returns an OrderSaga workflow function that captures
-// the saga config via closure, satisfying workflow.Workflow.
-func NewOrderSagaWorkflow(cfg SagaConfig) workflow.Workflow {
+// Keep this schedule unchanged for existing OrderSaga histories. New checkouts
+// use OrderSagaV2, including a separately named order creation activity.
+func legacyOrderSagaWorkflow(cfg SagaConfig) workflow.Workflow {
 	return func(ctx *workflow.WorkflowContext) (any, error) {
 		var in CheckoutInput
 		if err := ctx.GetInput(&in); err != nil {
@@ -164,68 +176,77 @@ func NewOrderSagaWorkflow(cfg SagaConfig) workflow.Workflow {
 
 		// Step 3: Compensate on exhausted payment attempts.
 		if !out.success {
-			cancelRetry := &workflow.RetryPolicy{
-				MaxAttempts:          3,
-				InitialRetryInterval: 1 * time.Second,
-				BackoffCoefficient:   2.0,
-				MaxRetryInterval:     30 * time.Second,
-			}
-			if cancelErr := ctx.CallActivity(activityCancelOrder,
-				workflow.WithActivityInput(cancelInput{
-					WorkflowID: workflowID,
-					OrderID:    orderID,
-					Reason:     out.reasonCode,
-				}),
-				workflow.WithActivityRetryPolicy(cancelRetry)).Await(nil); cancelErr != nil {
-				SagaMetrics.RecordFailedCompensation()
-				SagaMetrics.RecordFailed()
-				return CheckoutResult{
-					State:     "FAILED_COMPENSATION",
-					OrderID:   orderID,
-					Reason:    "compensation_failed",
-					LastError: cancelErr.Error(),
-				}, nil
-			}
-			SagaMetrics.RecordCompensation()
-			SagaMetrics.RecordFailed()
-			return CheckoutResult{
-				State:     "FAILED",
-				OrderID:   orderID,
-				Reason:    "payment_exhausted",
-				LastError: out.reasonCode,
-			}, nil
+			return compensate(ctx, orderID, "payment_exhausted", out.reasonCode)
 		}
+		return confirmPayment(ctx, cfg, orderID, out.paymentID)
+	}
+}
 
-		// Step 4: Post-pivot — mark the order paid.
-		// MarkPaid is idempotent on same payment_id (Step 3.5 fix), so replay is safe.
-		retry := &workflow.RetryPolicy{
-			MaxAttempts:          int(cfg.MarkPaidRetryMax),
-			InitialRetryInterval: cfg.MarkPaidInitialDelay,
-			BackoffCoefficient:   2.0,
-			MaxRetryInterval:     cfg.MarkPaidBackoffMax,
-			RetryTimeout:         cfg.MarkPaidBudget,
-		}
-		if err := ctx.CallActivity(activityMarkPaid,
-			workflow.WithActivityInput(markPaidInput{
-				WorkflowID: workflowID,
-				OrderID:    orderID,
-				PaymentID:  out.paymentID,
-			}),
-			workflow.WithActivityRetryPolicy(retry)).Await(nil); err != nil {
-			SagaMetrics.RecordFailedAfterPivot()
-			return CheckoutResult{
-				State:     "FAILED_AFTER_PIVOT",
-				OrderID:   orderID,
-				PaymentID: out.paymentID,
-				LastError: err.Error(),
-			}, nil
-		}
-
-		SagaMetrics.RecordCompleted()
+func compensate(ctx checkoutRuntime, orderID, reason, detail string) (CheckoutResult, error) {
+	workflowID := ctx.ID()
+	cancelRetry := &workflow.RetryPolicy{
+		MaxAttempts:          3,
+		InitialRetryInterval: 1 * time.Second,
+		BackoffCoefficient:   2.0,
+		MaxRetryInterval:     30 * time.Second,
+	}
+	if cancelErr := ctx.CallActivity(activityCancelOrder,
+		workflow.WithActivityInput(cancelInput{
+			WorkflowID: workflowID,
+			OrderID:    orderID,
+			Reason:     detail,
+		}),
+		workflow.WithActivityRetryPolicy(cancelRetry)).Await(nil); cancelErr != nil {
+		SagaMetrics.RecordFailedCompensation()
+		SagaMetrics.RecordFailed()
 		return CheckoutResult{
-			State:     "COMPLETED",
+			State:     "FAILED_COMPENSATION",
 			OrderID:   orderID,
-			PaymentID: out.paymentID,
+			Reason:    "compensation_failed",
+			LastError: cancelErr.Error(),
 		}, nil
 	}
+	SagaMetrics.RecordCompensation()
+	SagaMetrics.RecordFailed()
+	return CheckoutResult{
+		State:     "FAILED",
+		OrderID:   orderID,
+		Reason:    reason,
+		LastError: detail,
+	}, nil
+}
+
+func confirmPayment(ctx checkoutRuntime, cfg SagaConfig, orderID, paymentID string) (CheckoutResult, error) {
+	workflowID := ctx.ID()
+	// Step 4: Post-pivot — mark the order paid.
+	// MarkPaid is idempotent on same payment_id (Step 3.5 fix), so replay is safe.
+	retry := &workflow.RetryPolicy{
+		MaxAttempts:          int(cfg.MarkPaidRetryMax),
+		InitialRetryInterval: cfg.MarkPaidInitialDelay,
+		BackoffCoefficient:   2.0,
+		MaxRetryInterval:     cfg.MarkPaidBackoffMax,
+		RetryTimeout:         cfg.MarkPaidBudget,
+	}
+	if err := ctx.CallActivity(activityMarkPaid,
+		workflow.WithActivityInput(markPaidInput{
+			WorkflowID: workflowID,
+			OrderID:    orderID,
+			PaymentID:  paymentID,
+		}),
+		workflow.WithActivityRetryPolicy(retry)).Await(nil); err != nil {
+		SagaMetrics.RecordFailedAfterPivot()
+		return CheckoutResult{
+			State:     "FAILED_AFTER_PIVOT",
+			OrderID:   orderID,
+			PaymentID: paymentID,
+			LastError: err.Error(),
+		}, nil
+	}
+
+	SagaMetrics.RecordCompleted()
+	return CheckoutResult{
+		State:     "COMPLETED",
+		OrderID:   orderID,
+		PaymentID: paymentID,
+	}, nil
 }

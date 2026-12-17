@@ -3,6 +3,7 @@
 package migrate
 
 import (
+	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/dialect/sql/schema"
 	"entgo.io/ent/schema/field"
 )
@@ -57,8 +58,10 @@ var (
 		{Name: "session_id", Type: field.TypeString, Size: 128},
 		{Name: "items", Type: field.TypeJSON, Nullable: true},
 		{Name: "total_cents", Type: field.TypeInt64, Default: 0},
+		{Name: "price_snapshot", Type: field.TypeJSON, Nullable: true},
 		{Name: "currency", Type: field.TypeString, Size: 3, Default: "USD"},
 		{Name: "status", Type: field.TypeString, Size: 20, Default: "PENDING"},
+		{Name: "stock_reserved", Type: field.TypeBool, Default: false},
 		{Name: "payment_id", Type: field.TypeString, Nullable: true, Size: 64},
 		{Name: "workflow_instance_id", Type: field.TypeString, Nullable: true, Size: 255},
 		{Name: "created_at", Type: field.TypeTime},
@@ -78,12 +81,36 @@ var (
 			{
 				Name:    "order_status",
 				Unique:  false,
-				Columns: []*schema.Column{OrdersColumns[6]},
+				Columns: []*schema.Column{OrdersColumns[7]},
+			},
+			{
+				Name:    "order_user_id_created_at_id",
+				Unique:  false,
+				Columns: []*schema.Column{OrdersColumns[1], OrdersColumns[11], OrdersColumns[0]},
+				Annotation: &entsql.IndexAnnotation{
+					DescColumns: map[string]bool{
+						OrdersColumns[11].Name: true,
+
+						OrdersColumns[0].Name: true,
+					},
+				},
+			},
+			{
+				Name:    "order_user_id_status_created_at_id",
+				Unique:  false,
+				Columns: []*schema.Column{OrdersColumns[1], OrdersColumns[7], OrdersColumns[11], OrdersColumns[0]},
+				Annotation: &entsql.IndexAnnotation{
+					DescColumns: map[string]bool{
+						OrdersColumns[11].Name: true,
+
+						OrdersColumns[0].Name: true,
+					},
+				},
 			},
 			{
 				Name:    "order_workflow_instance_id",
 				Unique:  true,
-				Columns: []*schema.Column{OrdersColumns[8]},
+				Columns: []*schema.Column{OrdersColumns[10]},
 			},
 		},
 	}

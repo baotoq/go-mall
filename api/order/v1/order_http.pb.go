@@ -22,6 +22,7 @@ const OperationOrderServiceCheckout = "/order.v1.OrderService/Checkout"
 const OperationOrderServiceCreateOrder = "/order.v1.OrderService/CreateOrder"
 const OperationOrderServiceGetCheckoutStatus = "/order.v1.OrderService/GetCheckoutStatus"
 const OperationOrderServiceGetOrder = "/order.v1.OrderService/GetOrder"
+const OperationOrderServiceIssueCoupon = "/order.v1.OrderService/IssueCoupon"
 const OperationOrderServiceListOrders = "/order.v1.OrderService/ListOrders"
 const OperationOrderServiceUpdateOrderStatus = "/order.v1.OrderService/UpdateOrderStatus"
 
@@ -31,6 +32,7 @@ type OrderServiceHTTPServer interface {
 	CreateOrder(context.Context, *CreateOrderRequest) (*Order, error)
 	GetCheckoutStatus(context.Context, *GetCheckoutStatusRequest) (*GetCheckoutStatusResponse, error)
 	GetOrder(context.Context, *GetOrderRequest) (*Order, error)
+	IssueCoupon(context.Context, *IssueCouponRequest) (*IssueCouponResponse, error)
 	ListOrders(context.Context, *ListOrdersRequest) (*ListOrdersResponse, error)
 	UpdateOrderStatus(context.Context, *UpdateOrderStatusRequest) (*Order, error)
 }
@@ -43,6 +45,7 @@ func RegisterOrderServiceHTTPServer(s *http.Server, srv OrderServiceHTTPServer) 
 	r.Handle("POST", "/v1/orders/{id}/status", _OrderService_UpdateOrderStatus0_HTTP_Handler(srv))
 	r.Handle("POST", "/v1/orders/{id}/cancel", _OrderService_CancelOrder0_HTTP_Handler(srv))
 	r.Handle("POST", "/v1/orders/checkout", _OrderService_Checkout0_HTTP_Handler(srv))
+	r.Handle("POST", "/v1/promotions/coupons", _OrderService_IssueCoupon0_HTTP_Handler(srv))
 	r.Handle("GET", "/v1/orders/checkout/{checkout_id}", _OrderService_GetCheckoutStatus0_HTTP_Handler(srv))
 }
 
@@ -169,6 +172,25 @@ func _OrderService_Checkout0_HTTP_Handler(srv OrderServiceHTTPServer) func(ctx h
 	}
 }
 
+func _OrderService_IssueCoupon0_HTTP_Handler(srv OrderServiceHTTPServer) func(ctx http.Context) error {
+	return func(ctx http.Context) error {
+		var in IssueCouponRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, OperationOrderServiceIssueCoupon)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.IssueCoupon(ctx, req.(*IssueCouponRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		reply := out.(*IssueCouponResponse)
+		return ctx.Result(200, reply)
+	}
+}
+
 func _OrderService_GetCheckoutStatus0_HTTP_Handler(srv OrderServiceHTTPServer) func(ctx http.Context) error {
 	return func(ctx http.Context) error {
 		var in GetCheckoutStatusRequest
@@ -197,6 +219,7 @@ type OrderServiceHTTPClient interface {
 	CreateOrder(ctx context.Context, req *CreateOrderRequest, opts ...http.CallOption) (rsp *Order, err error)
 	GetCheckoutStatus(ctx context.Context, req *GetCheckoutStatusRequest, opts ...http.CallOption) (rsp *GetCheckoutStatusResponse, err error)
 	GetOrder(ctx context.Context, req *GetOrderRequest, opts ...http.CallOption) (rsp *Order, err error)
+	IssueCoupon(ctx context.Context, req *IssueCouponRequest, opts ...http.CallOption) (rsp *IssueCouponResponse, err error)
 	ListOrders(ctx context.Context, req *ListOrdersRequest, opts ...http.CallOption) (rsp *ListOrdersResponse, err error)
 	UpdateOrderStatus(ctx context.Context, req *UpdateOrderStatusRequest, opts ...http.CallOption) (rsp *Order, err error)
 }
@@ -286,6 +309,23 @@ func (c *OrderServiceHTTPClientImpl) GetOrder(ctx context.Context, in *GetOrderR
 		http.PathTemplate(pattern),
 	}, opts...)
 	err := c.cc.Invoke(ctx, "GET", path, nil, &out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func (c *OrderServiceHTTPClientImpl) IssueCoupon(ctx context.Context, in *IssueCouponRequest, opts ...http.CallOption) (*IssueCouponResponse, error) {
+	var out IssueCouponResponse
+	pattern := "/v1/promotions/coupons"
+	path := http.BuildPath(pattern, in)
+	opts = append([]http.CallOption{
+		http.Accept("application/protojson"),
+		http.ContentType("application/protojson"),
+		http.Operation(OperationOrderServiceIssueCoupon),
+		http.PathTemplate(pattern),
+	}, opts...)
+	err := c.cc.Invoke(ctx, "POST", path, in, &out, opts...)
 	if err != nil {
 		return nil, err
 	}

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"gomall/app/order/internal/data/ent/order"
 	"gomall/app/order/internal/data/ent/schema"
+	"gomall/pkg/pricing"
 	"time"
 
 	"entgo.io/ent/dialect/sql/sqlgraph"
@@ -54,6 +55,12 @@ func (_c *OrderCreate) SetNillableTotalCents(v *int64) *OrderCreate {
 	return _c
 }
 
+// SetPriceSnapshot sets the "price_snapshot" field.
+func (_c *OrderCreate) SetPriceSnapshot(v *pricing.Snapshot) *OrderCreate {
+	_c.mutation.SetPriceSnapshot(v)
+	return _c
+}
+
 // SetCurrency sets the "currency" field.
 func (_c *OrderCreate) SetCurrency(v string) *OrderCreate {
 	_c.mutation.SetCurrency(v)
@@ -78,6 +85,20 @@ func (_c *OrderCreate) SetStatus(v string) *OrderCreate {
 func (_c *OrderCreate) SetNillableStatus(v *string) *OrderCreate {
 	if v != nil {
 		_c.SetStatus(*v)
+	}
+	return _c
+}
+
+// SetStockReserved sets the "stock_reserved" field.
+func (_c *OrderCreate) SetStockReserved(v bool) *OrderCreate {
+	_c.mutation.SetStockReserved(v)
+	return _c
+}
+
+// SetNillableStockReserved sets the "stock_reserved" field if the given value is not nil.
+func (_c *OrderCreate) SetNillableStockReserved(v *bool) *OrderCreate {
+	if v != nil {
+		_c.SetStockReserved(*v)
 	}
 	return _c
 }
@@ -199,6 +220,10 @@ func (_c *OrderCreate) defaults() {
 		v := order.DefaultStatus
 		_c.mutation.SetStatus(v)
 	}
+	if _, ok := _c.mutation.StockReserved(); !ok {
+		v := order.DefaultStockReserved
+		_c.mutation.SetStockReserved(v)
+	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		v := order.DefaultCreatedAt()
 		_c.mutation.SetCreatedAt(v)
@@ -249,6 +274,9 @@ func (_c *OrderCreate) check() error {
 		if err := order.StatusValidator(v); err != nil {
 			return &ValidationError{Name: "status", err: fmt.Errorf(`ent: validator failed for field "Order.status": %w`, err)}
 		}
+	}
+	if _, ok := _c.mutation.StockReserved(); !ok {
+		return &ValidationError{Name: "stock_reserved", err: errors.New(`ent: missing required field "Order.stock_reserved"`)}
 	}
 	if v, ok := _c.mutation.PaymentID(); ok {
 		if err := order.PaymentIDValidator(v); err != nil {
@@ -317,6 +345,10 @@ func (_c *OrderCreate) createSpec() (*Order, *sqlgraph.CreateSpec) {
 		_spec.SetField(order.FieldTotalCents, field.TypeInt64, value)
 		_node.TotalCents = value
 	}
+	if value, ok := _c.mutation.PriceSnapshot(); ok {
+		_spec.SetField(order.FieldPriceSnapshot, field.TypeJSON, value)
+		_node.PriceSnapshot = value
+	}
 	if value, ok := _c.mutation.Currency(); ok {
 		_spec.SetField(order.FieldCurrency, field.TypeString, value)
 		_node.Currency = value
@@ -324,6 +356,10 @@ func (_c *OrderCreate) createSpec() (*Order, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Status(); ok {
 		_spec.SetField(order.FieldStatus, field.TypeString, value)
 		_node.Status = value
+	}
+	if value, ok := _c.mutation.StockReserved(); ok {
+		_spec.SetField(order.FieldStockReserved, field.TypeBool, value)
+		_node.StockReserved = value
 	}
 	if value, ok := _c.mutation.PaymentID(); ok {
 		_spec.SetField(order.FieldPaymentID, field.TypeString, value)

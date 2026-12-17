@@ -80,6 +80,11 @@ func Status(v string) predicate.Order {
 	return predicate.Order(sql.FieldEQ(FieldStatus, v))
 }
 
+// StockReserved applies equality check predicate on the "stock_reserved" field. It's identical to StockReservedEQ.
+func StockReserved(v bool) predicate.Order {
+	return predicate.Order(sql.FieldEQ(FieldStockReserved, v))
+}
+
 // PaymentID applies equality check predicate on the "payment_id" field. It's identical to PaymentIDEQ.
 func PaymentID(v string) predicate.Order {
 	return predicate.Order(sql.FieldEQ(FieldPaymentID, v))
@@ -280,6 +285,16 @@ func TotalCentsLTE(v int64) predicate.Order {
 	return predicate.Order(sql.FieldLTE(FieldTotalCents, v))
 }
 
+// PriceSnapshotIsNil applies the IsNil predicate on the "price_snapshot" field.
+func PriceSnapshotIsNil() predicate.Order {
+	return predicate.Order(sql.FieldIsNull(FieldPriceSnapshot))
+}
+
+// PriceSnapshotNotNil applies the NotNil predicate on the "price_snapshot" field.
+func PriceSnapshotNotNil() predicate.Order {
+	return predicate.Order(sql.FieldNotNull(FieldPriceSnapshot))
+}
+
 // CurrencyEQ applies the EQ predicate on the "currency" field.
 func CurrencyEQ(v string) predicate.Order {
 	return predicate.Order(sql.FieldEQ(FieldCurrency, v))
@@ -408,6 +423,16 @@ func StatusEqualFold(v string) predicate.Order {
 // StatusContainsFold applies the ContainsFold predicate on the "status" field.
 func StatusContainsFold(v string) predicate.Order {
 	return predicate.Order(sql.FieldContainsFold(FieldStatus, v))
+}
+
+// StockReservedEQ applies the EQ predicate on the "stock_reserved" field.
+func StockReservedEQ(v bool) predicate.Order {
+	return predicate.Order(sql.FieldEQ(FieldStockReserved, v))
+}
+
+// StockReservedNEQ applies the NEQ predicate on the "stock_reserved" field.
+func StockReservedNEQ(v bool) predicate.Order {
+	return predicate.Order(sql.FieldNEQ(FieldStockReserved, v))
 }
 
 // PaymentIDEQ applies the EQ predicate on the "payment_id" field.

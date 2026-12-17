@@ -10,6 +10,8 @@ import (
 	"gomall/app/order/internal/biz"
 	"gomall/app/order/internal/conf"
 	"gomall/app/order/internal/data/ent"
+	"gomall/app/order/internal/promotion"
+	"gomall/pkg/audit"
 	"gomall/pkg/outbox"
 
 	"github.com/google/wire"
@@ -27,6 +29,10 @@ var ProviderSet = wire.NewSet(
 	NewData,
 	NewWorkflowClient,
 	NewOrderRepo,
+	NewCatalogClient,
+	NewPricingPolicy,
+	NewCouponService,
+	NewFXRates,
 	NewIdempotencyKeyRepo,
 	NewWorkflowDeadLetterEventRepo,
 	NewCompletedWorkflowRepo,
@@ -80,6 +86,14 @@ func NewData(sqlDB *sql.DB, ob *outbox.Client, logger *slog.Logger) (*Data, func
 	migrateCtx, migrateCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer migrateCancel()
 	if err := client.Schema.Create(migrateCtx); err != nil {
+		_ = client.Close()
+		return nil, nil, err
+	}
+	if err := promotion.NewStore(sqlDB).Migrate(migrateCtx); err != nil {
+		_ = client.Close()
+		return nil, nil, err
+	}
+	if err := audit.Migrate(migrateCtx, sqlDB); err != nil {
 		_ = client.Close()
 		return nil, nil, err
 	}

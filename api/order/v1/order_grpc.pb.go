@@ -25,6 +25,7 @@ const (
 	OrderService_UpdateOrderStatus_FullMethodName = "/order.v1.OrderService/UpdateOrderStatus"
 	OrderService_CancelOrder_FullMethodName       = "/order.v1.OrderService/CancelOrder"
 	OrderService_Checkout_FullMethodName          = "/order.v1.OrderService/Checkout"
+	OrderService_IssueCoupon_FullMethodName       = "/order.v1.OrderService/IssueCoupon"
 	OrderService_GetCheckoutStatus_FullMethodName = "/order.v1.OrderService/GetCheckoutStatus"
 )
 
@@ -38,6 +39,7 @@ type OrderServiceClient interface {
 	UpdateOrderStatus(ctx context.Context, in *UpdateOrderStatusRequest, opts ...grpc.CallOption) (*Order, error)
 	CancelOrder(ctx context.Context, in *CancelOrderRequest, opts ...grpc.CallOption) (*Order, error)
 	Checkout(ctx context.Context, in *CheckoutRequest, opts ...grpc.CallOption) (*CheckoutResponse, error)
+	IssueCoupon(ctx context.Context, in *IssueCouponRequest, opts ...grpc.CallOption) (*IssueCouponResponse, error)
 	GetCheckoutStatus(ctx context.Context, in *GetCheckoutStatusRequest, opts ...grpc.CallOption) (*GetCheckoutStatusResponse, error)
 }
 
@@ -109,6 +111,16 @@ func (c *orderServiceClient) Checkout(ctx context.Context, in *CheckoutRequest, 
 	return out, nil
 }
 
+func (c *orderServiceClient) IssueCoupon(ctx context.Context, in *IssueCouponRequest, opts ...grpc.CallOption) (*IssueCouponResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(IssueCouponResponse)
+	err := c.cc.Invoke(ctx, OrderService_IssueCoupon_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *orderServiceClient) GetCheckoutStatus(ctx context.Context, in *GetCheckoutStatusRequest, opts ...grpc.CallOption) (*GetCheckoutStatusResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetCheckoutStatusResponse)
@@ -129,6 +141,7 @@ type OrderServiceServer interface {
 	UpdateOrderStatus(context.Context, *UpdateOrderStatusRequest) (*Order, error)
 	CancelOrder(context.Context, *CancelOrderRequest) (*Order, error)
 	Checkout(context.Context, *CheckoutRequest) (*CheckoutResponse, error)
+	IssueCoupon(context.Context, *IssueCouponRequest) (*IssueCouponResponse, error)
 	GetCheckoutStatus(context.Context, *GetCheckoutStatusRequest) (*GetCheckoutStatusResponse, error)
 	mustEmbedUnimplementedOrderServiceServer()
 }
@@ -157,6 +170,9 @@ func (UnimplementedOrderServiceServer) CancelOrder(context.Context, *CancelOrder
 }
 func (UnimplementedOrderServiceServer) Checkout(context.Context, *CheckoutRequest) (*CheckoutResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Checkout not implemented")
+}
+func (UnimplementedOrderServiceServer) IssueCoupon(context.Context, *IssueCouponRequest) (*IssueCouponResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method IssueCoupon not implemented")
 }
 func (UnimplementedOrderServiceServer) GetCheckoutStatus(context.Context, *GetCheckoutStatusRequest) (*GetCheckoutStatusResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetCheckoutStatus not implemented")
@@ -290,6 +306,24 @@ func _OrderService_Checkout_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
+func _OrderService_IssueCoupon_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(IssueCouponRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(OrderServiceServer).IssueCoupon(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: OrderService_IssueCoupon_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(OrderServiceServer).IssueCoupon(ctx, req.(*IssueCouponRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _OrderService_GetCheckoutStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetCheckoutStatusRequest)
 	if err := dec(in); err != nil {
@@ -338,6 +372,10 @@ var OrderService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Checkout",
 			Handler:    _OrderService_Checkout_Handler,
+		},
+		{
+			MethodName: "IssueCoupon",
+			Handler:    _OrderService_IssueCoupon_Handler,
 		},
 		{
 			MethodName: "GetCheckoutStatus",

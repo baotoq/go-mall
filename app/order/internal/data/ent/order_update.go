@@ -125,6 +125,20 @@ func (_u *OrderUpdate) SetNillableStatus(v *string) *OrderUpdate {
 	return _u
 }
 
+// SetStockReserved sets the "stock_reserved" field.
+func (_u *OrderUpdate) SetStockReserved(v bool) *OrderUpdate {
+	_u.mutation.SetStockReserved(v)
+	return _u
+}
+
+// SetNillableStockReserved sets the "stock_reserved" field if the given value is not nil.
+func (_u *OrderUpdate) SetNillableStockReserved(v *bool) *OrderUpdate {
+	if v != nil {
+		_u.SetStockReserved(*v)
+	}
+	return _u
+}
+
 // SetPaymentID sets the "payment_id" field.
 func (_u *OrderUpdate) SetPaymentID(v string) *OrderUpdate {
 	_u.mutation.SetPaymentID(v)
@@ -282,11 +296,17 @@ func (_u *OrderUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.AddedTotalCents(); ok {
 		_spec.AddField(order.FieldTotalCents, field.TypeInt64, value)
 	}
+	if _u.mutation.PriceSnapshotCleared() {
+		_spec.ClearField(order.FieldPriceSnapshot, field.TypeJSON)
+	}
 	if value, ok := _u.mutation.Currency(); ok {
 		_spec.SetField(order.FieldCurrency, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(order.FieldStatus, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.StockReserved(); ok {
+		_spec.SetField(order.FieldStockReserved, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.PaymentID(); ok {
 		_spec.SetField(order.FieldPaymentID, field.TypeString, value)
@@ -414,6 +434,20 @@ func (_u *OrderUpdateOne) SetStatus(v string) *OrderUpdateOne {
 func (_u *OrderUpdateOne) SetNillableStatus(v *string) *OrderUpdateOne {
 	if v != nil {
 		_u.SetStatus(*v)
+	}
+	return _u
+}
+
+// SetStockReserved sets the "stock_reserved" field.
+func (_u *OrderUpdateOne) SetStockReserved(v bool) *OrderUpdateOne {
+	_u.mutation.SetStockReserved(v)
+	return _u
+}
+
+// SetNillableStockReserved sets the "stock_reserved" field if the given value is not nil.
+func (_u *OrderUpdateOne) SetNillableStockReserved(v *bool) *OrderUpdateOne {
+	if v != nil {
+		_u.SetStockReserved(*v)
 	}
 	return _u
 }
@@ -605,11 +639,17 @@ func (_u *OrderUpdateOne) sqlSave(ctx context.Context) (_node *Order, err error)
 	if value, ok := _u.mutation.AddedTotalCents(); ok {
 		_spec.AddField(order.FieldTotalCents, field.TypeInt64, value)
 	}
+	if _u.mutation.PriceSnapshotCleared() {
+		_spec.ClearField(order.FieldPriceSnapshot, field.TypeJSON)
+	}
 	if value, ok := _u.mutation.Currency(); ok {
 		_spec.SetField(order.FieldCurrency, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Status(); ok {
 		_spec.SetField(order.FieldStatus, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.StockReserved(); ok {
+		_spec.SetField(order.FieldStockReserved, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.PaymentID(); ok {
 		_spec.SetField(order.FieldPaymentID, field.TypeString, value)

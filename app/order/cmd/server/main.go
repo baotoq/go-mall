@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"gomall/pkg/observe"
 	"log/slog"
 	"os"
 
@@ -55,6 +56,11 @@ func main() {
 	flag.Parse()
 	logger := bootstrap.NewLogger(id, Name, Version)
 	klog.SetDefault(logger)
+	stopObserve, err := observe.Start("order", logger)
+	if err != nil {
+		panic(err)
+	}
+	defer stopObserve()
 
 	c := config.New(
 		config.WithSource(

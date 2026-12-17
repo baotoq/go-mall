@@ -39,36 +39,45 @@ type paymentResultEvent struct {
 // server so the Dapr sidecar can discover subscriptions and deliver events on
 // the same app-port (8000) as the REST API.
 type OrderSubscriber struct {
-	wfc   raiseEventer
-	dlq   biz.WorkflowDeadLetterEventRepo
-	inbox *outbox.Client
-	log   *slog.Logger
+	orders *biz.OrderUsecase
+	wfc    raiseEventer
+	dlq    biz.WorkflowDeadLetterEventRepo
+	inbox  *outbox.Client
+	log    *slog.Logger
 }
 
 // NewOrderSubscriber constructs an OrderSubscriber. Call Register to mount
 // routes onto the Kratos HTTP server; Wire wires this via NewHTTPServer.
-func NewOrderSubscriber(wfc *workflow.Client, dlq biz.WorkflowDeadLetterEventRepo, inbox *outbox.Client, logger *slog.Logger) *OrderSubscriber {
+func NewOrderSubscriber(orders *biz.OrderUsecase, wfc *workflow.Client, dlq biz.WorkflowDeadLetterEventRepo, inbox *outbox.Client, logger *slog.Logger) *OrderSubscriber {
 	return &OrderSubscriber{
-		wfc:   wfc,
-		dlq:   dlq,
-		inbox: inbox,
-		log:   logger,
+		orders: orders,
+		wfc:    wfc,
+		dlq:    dlq,
+		inbox:  inbox,
+		log:    logger,
 	}
 }
 
 // Subscriptions returns the Dapr pub/sub subscriptions served by this subscriber.
 // NewHTTPServer aggregates these and registers /dapr/subscribe once.
 func (s *OrderSubscriber) Subscriptions() []pkgdapr.Subscription {
-	return []pkgdapr.Subscription{
+	return append([]pkgdapr.Subscription{
+		{PubsubName: "pubsub", Topic: biz.TopicStockReserved, Route: "/dapr/events/stock/reserved"},
+		{PubsubName: "pubsub", Topic: biz.TopicStockRejected, Route: "/dapr/events/stock/rejected"},
 		{PubsubName: "pubsub", Topic: "payment.completed", Route: "/dapr/events/payment/completed"},
 		{PubsubName: "pubsub", Topic: "payment.failed", Route: "/dapr/events/payment/failed"},
-	}
+	}, shipmentTopics...)
 }
 
 // Register mounts the Dapr event delivery routes on srv. Routes are wrapped
 // with LoopbackOnly so only the sidecar (127.0.0.1) can call them.
 // Called from NewHTTPServer before the server starts.
 func (s *OrderSubscriber) Register(srv *kratoshttp.Server) {
+	s.registerShipments(srv)
+	reserved := s.inbox.Subscribe(biz.TopicStockReserved, outbox.TypedHandler(s.stockHandler(true)))
+	rejected := s.inbox.Subscribe(biz.TopicStockRejected, outbox.TypedHandler(s.stockHandler(false)))
+	srv.HandleFunc("/dapr/events/stock/reserved", pkgdapr.LoopbackOnly(pkgdapr.TopicHandler(reserved)))
+	srv.HandleFunc("/dapr/events/stock/rejected", pkgdapr.LoopbackOnly(pkgdapr.TopicHandler(rejected)))
 	completedHandler := s.inbox.Subscribe("payment.completed", outbox.TypedHandler(s.handlePaymentCompleted))
 	failedHandler := s.inbox.Subscribe("payment.failed", outbox.TypedHandler(s.handlePaymentFailed))
 
@@ -82,6 +91,7 @@ func (s *OrderSubscriber) handlePaymentCompleted(ctx context.Context, evt paymen
 		return nil
 	}
 	result := biz.PaymentResult{
+		OrderID:   evt.OrderID,
 		Success:   true,
 		PaymentID: evt.PaymentID,
 	}
@@ -94,6 +104,7 @@ func (s *OrderSubscriber) handlePaymentFailed(ctx context.Context, evt paymentRe
 		return nil
 	}
 	result := biz.PaymentResult{
+		OrderID:    evt.OrderID,
 		Success:    false,
 		ReasonCode: evt.ReasonCode,
 	}
@@ -139,4 +150,30 @@ func (s *OrderSubscriber) raisePaymentResult(ctx context.Context, daprTopic stri
 
 	return fmt.Errorf("order subscriber: RaiseEvent workflow=%s event=%s: %w",
 		evt.WorkflowInstanceID, eventName, err)
+}
+
+func (s *OrderSubscriber) stockHandler(reserved bool) func(context.Context, biz.StockResult) error {
+	return func(ctx context.Context, event biz.StockResult) error {
+		event.Reserved = reserved // outcome comes from the subscription, not the payload
+		notify, err := s.orders.ApplyStockResult(ctx, event)
+		if err != nil || !notify {
+			return err
+		}
+		err = s.wfc.RaiseEvent(ctx, event.WorkflowInstanceID, biz.StockEventName(event.OrderID), workflow.WithEventPayload(event))
+		if err == nil {
+			return nil
+		}
+		if status.Code(err) != codes.NotFound && status.Code(err) != codes.FailedPrecondition && !errors.Is(err, workflowapi.ErrInstanceNotFound) {
+			return err
+		}
+		payload, marshalErr := json.Marshal(event)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		topic := biz.TopicStockRejected
+		if reserved {
+			topic = biz.TopicStockReserved
+		}
+		return s.dlq.Insert(ctx, topic, payload, event.WorkflowInstanceID, err.Error())
+	}
 }

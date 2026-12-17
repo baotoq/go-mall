@@ -12,6 +12,7 @@ import (
 
 type OrderService struct {
 	v1.UnimplementedOrderServiceServer
+	v1.UnimplementedAdminOrderServiceServer
 	uc       *biz.OrderUsecase
 	checkout *biz.CheckoutUsecase
 	sagaCfg  *conf.Saga
@@ -43,10 +44,16 @@ func (s *OrderService) CreateOrder(ctx context.Context, req *v1.CreateOrderReque
 		})
 	}
 	o := &biz.Order{
-		UserID:    userID,
-		SessionID: req.SessionId,
-		Items:     items,
-		Currency:  req.Currency,
+		DisplayCurrency:    req.DisplayCurrency,
+		DisplayLocale:      req.DisplayLocale,
+		FXQuoteToken:       req.FxQuoteToken,
+		CouponCode:         req.CouponCode,
+		CouponQuoteToken:   req.CouponQuoteToken,
+		ExpectedTotalCents: req.ExpectedTotalCents,
+		UserID:             userID,
+		SessionID:          req.SessionId,
+		Items:              items,
+		Currency:           req.Currency,
 	}
 	res, err := s.uc.Create(ctx, o)
 	if err != nil {
@@ -72,6 +79,20 @@ func (s *OrderService) ListOrders(ctx context.Context, req *v1.ListOrdersRequest
 	if req.Status != v1.OrderStatus_ORDER_STATUS_UNSPECIFIED {
 		statusStr = v1.OrderStatus_name[int32(req.Status)]
 	}
+	if req.UseCursor || req.Cursor != "" {
+		if req.Page != 0 || (req.Status != v1.OrderStatus_ORDER_STATUS_UNSPECIFIED && statusStr == "") {
+			return nil, errors.BadRequest(v1.ErrorReason_INVALID_ARGUMENT.String(), "invalid page or status for order cursor")
+		}
+		orders, next, err := s.uc.ListCursor(ctx, userID, statusStr, req.Cursor, int(req.PageSize))
+		if err != nil {
+			return nil, err
+		}
+		resp := &v1.ListOrdersResponse{NextCursor: next}
+		for _, order := range orders {
+			resp.Orders = append(resp.Orders, bizToOrder(order))
+		}
+		return resp, nil
+	}
 	orders, total, err := s.uc.ListOrders(ctx, userID, statusStr, int(req.Page), int(req.PageSize))
 	if err != nil {
 		return nil, err
@@ -87,6 +108,16 @@ func (s *OrderService) UpdateOrderStatus(ctx context.Context, req *v1.UpdateOrde
 	order, err := s.ownedOrder(ctx, req.Id)
 	if err != nil {
 		return nil, err
+	}
+	// The payment ledger owns settlement. No public status setter, including
+	// an operator's, can substitute for a confirmed payment.
+	switch req.Status {
+	case v1.OrderStatus_PAID:
+		return nil, errors.Forbidden(v1.ErrorReason_INVALID_ARGUMENT.String(), "payment confirmation required")
+	case v1.OrderStatus_SHIPPED, v1.OrderStatus_DELIVERED:
+		if !isOrderAdmin(ctx) {
+			return nil, errors.Forbidden(v1.ErrorReason_INVALID_ARGUMENT.String(), "order operator required")
+		}
 	}
 	statusStr := v1.OrderStatus_name[int32(req.Status)]
 	res, err := s.uc.UpdateStatus(ctx, order.ID, statusStr)
@@ -125,7 +156,17 @@ func bizToOrder(o *biz.Order) *v1.Order {
 			SubtotalCents: it.SubtotalCents,
 		})
 	}
+	subtotal, tax, shipping, bps := o.TotalCents, int64(0), int64(0), int64(0)
+	var discount int64
+	var coupon string
+	if quote := o.PriceSnapshot; quote != nil {
+		subtotal, tax, shipping, bps = quote.SubtotalCents, quote.TaxCents, quote.ShippingCents, quote.TaxBasisPoints
+		discount, coupon = quote.DiscountCents, quote.CouponCode
+	}
 	return &v1.Order{
+		FxQuote: fxProto(o.PriceSnapshot), DisplayLocale: displayLocale(o.PriceSnapshot),
+		DiscountCents: discount, CouponCode: coupon,
+		SubtotalCents: subtotal, TaxCents: tax, ShippingCents: shipping, TaxBasisPoints: bps,
 		Id:         o.ID.String(),
 		UserId:     o.UserID,
 		SessionId:  o.SessionID,

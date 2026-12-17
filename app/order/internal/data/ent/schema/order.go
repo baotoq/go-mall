@@ -3,7 +3,10 @@ package schema
 import (
 	"time"
 
+	"gomall/pkg/pricing"
+
 	"entgo.io/ent"
+	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
 	"github.com/google/uuid"
@@ -28,8 +31,10 @@ func (Order) Fields() []ent.Field {
 		field.String("session_id").MaxLen(128),
 		field.JSON("items", []OrderItem{}).Optional(),
 		field.Int64("total_cents").Default(0),
+		field.JSON("price_snapshot", &pricing.Snapshot{}).Optional().Immutable(),
 		field.String("currency").Default("USD").MaxLen(3),
 		field.String("status").Default("PENDING").MaxLen(20),
+		field.Bool("stock_reserved").Default(false),
 		field.String("payment_id").Optional().MaxLen(64),
 		field.String("workflow_instance_id").Optional().Nillable().MaxLen(255),
 		field.Time("created_at").Default(time.Now).Immutable(),
@@ -41,6 +46,8 @@ func (Order) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("user_id"),
 		index.Fields("status"),
+		index.Fields("user_id", "created_at", "id").Annotations(entsql.DescColumns("created_at", "id")),
+		index.Fields("user_id", "status", "created_at", "id").Annotations(entsql.DescColumns("created_at", "id")),
 		index.Fields("workflow_instance_id").Unique(),
 	}
 }

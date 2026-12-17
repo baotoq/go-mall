@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"gomall/pkg/money"
+	"gomall/pkg/pricing"
 
 	workflowapi "github.com/dapr/durabletask-go/api"
 	"github.com/dapr/durabletask-go/api/protos"
@@ -52,10 +53,14 @@ type StoredCheckout struct {
 
 // CheckoutUsecase schedules and queries OrderSaga workflow instances.
 type CheckoutUsecase struct {
+	fxRates  *money.FXRates
+	coupons  CouponService
+	policy   pricing.Policy
 	wfc      *workflow.Client
 	idemRepo IdempotencyKeyRepo
 	log      *slog.Logger
 	cfg      SagaConfig
+	catalog  CatalogClient
 }
 
 // NewCheckoutUsecase constructs a CheckoutUsecase.
@@ -64,12 +69,14 @@ func NewCheckoutUsecase(
 	idemRepo IdempotencyKeyRepo,
 	cfg SagaConfig,
 	logger *slog.Logger,
+	catalog CatalogClient,
 ) *CheckoutUsecase {
 	return &CheckoutUsecase{
 		wfc:      wfc,
 		idemRepo: idemRepo,
 		log:      logger,
 		cfg:      cfg,
+		catalog:  catalog,
 	}
 }
 
@@ -116,18 +123,23 @@ func (uc *CheckoutUsecase) Schedule(ctx context.Context, in CheckoutInput) (chec
 	if len(in.Items) == 0 {
 		return "", "", ErrOrderEmptyItems
 	}
-	total := money.Zero(in.Currency)
-	for _, item := range in.Items {
-		_, next, err := addItemTotal(total, item.PriceCents, item.Quantity)
-		if err != nil {
-			return "", "", err
-		}
-		total = next
+	o := in.pendingOrder()
+	if err := o.calculateTotals(); err != nil {
+		return "", "", err
 	}
-	in.TotalCents = total.Cents
+	if err := validateCatalogPrices(ctx, uc.catalog, o); err != nil {
+		return "", "", err
+	}
+	if err := o.quote(ctx, uc.policy, uc.coupons, uc.fxRates, in.ExpectedTotalCents); err != nil {
+		return "", "", err
+	}
+	in.PriceSnapshot = o.PriceSnapshot
+	in.CouponQuoteToken = ""
+	in.FXQuoteToken = ""
+	in.TotalCents, in.Currency = o.TotalCents, o.Currency
 
 	// 2. Schedule the workflow.
-	id, schedErr := uc.wfc.ScheduleWorkflow(ctx, "OrderSaga",
+	id, schedErr := uc.wfc.ScheduleWorkflow(ctx, stockSagaName,
 		workflow.WithInstanceID(in.IdempotencyKey),
 		workflow.NewWorkflowOptions(workflowapi.WithEnforceUniqueInstanceID()),
 		workflow.WithInput(in),
@@ -182,6 +194,12 @@ func (uc *CheckoutUsecase) Status(ctx context.Context, checkoutID, userID string
 	}
 	result := CheckoutResult{
 		State: workflowStateString(meta),
+	}
+	if result.State == "RUNNING" {
+		var progress CheckoutResult
+		if json.Unmarshal([]byte(meta.CustomStatus.GetValue()), &progress) == nil && progress.State != "" {
+			result = progress
+		}
 	}
 	if raw := meta.Output.GetValue(); raw != "" {
 		var output CheckoutResult

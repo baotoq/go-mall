@@ -45,7 +45,7 @@ func TestCreateForCheckout_returnsOrderID(t *testing.T) {
 	// Arrange
 	repo := newStubOrderRepo()
 	ob := &recordingOutbox{}
-	uc := biz.NewOrderUsecase(repo, ob)
+	uc := biz.NewOrderUsecase(repo, ob, catalogPrices{"p1": 500})
 	in := biz.CheckoutInput{
 		IdempotencyKey: "idem-key-1",
 		UserID:         "u1",
@@ -70,7 +70,7 @@ func TestCreateForCheckout_returnsOrderID(t *testing.T) {
 func TestCreateForCheckout_emptyItemsRejected(t *testing.T) {
 	// Arrange
 	repo := newStubOrderRepo()
-	uc := biz.NewOrderUsecase(repo, &stubOutbox{})
+	uc := biz.NewOrderUsecase(repo, &stubOutbox{}, catalogPrices{"p1": 100})
 	in := biz.CheckoutInput{
 		IdempotencyKey: "idem-key-2",
 		UserID:         "u1",
@@ -90,7 +90,7 @@ func TestCreateForCheckout_rejectsOverflowBeforePersistence(t *testing.T) {
 	t.Parallel()
 	repo := newStubOrderRepo()
 	outbox := &recordingOutbox{}
-	uc := biz.NewOrderUsecase(repo, outbox)
+	uc := biz.NewOrderUsecase(repo, outbox, catalogPrices{})
 	in := checkoutInput("new-key", "user")
 	in.Items = []biz.CheckoutItem{
 		{PriceCents: math.MaxInt64, Quantity: 1},
@@ -108,7 +108,7 @@ func TestPublishPaymentRequested_publishesPaymentRequestedTopic(t *testing.T) {
 	// Arrange
 	repo := newStubOrderRepo()
 	ob := &recordingOutbox{}
-	uc := biz.NewOrderUsecase(repo, ob)
+	uc := biz.NewOrderUsecase(repo, ob, catalogPrices{"p1": 500})
 	in := biz.PaymentRequestedInput{
 		WorkflowID: "wf-1",
 		OrderID:    "order-1",
@@ -133,7 +133,7 @@ func TestPublishPaymentRequested_publishesPaymentRequestedTopic(t *testing.T) {
 func TestCancel_alreadyCancelledTreatedAsSuccess(t *testing.T) {
 	// Arrange
 	repo := newStubOrderRepo()
-	uc := biz.NewOrderUsecase(repo, &stubOutbox{})
+	uc := biz.NewOrderUsecase(repo, &stubOutbox{}, catalogPrices{"p1": 100})
 	created, err := uc.Create(context.Background(), &biz.Order{
 		UserID:    "u1",
 		SessionID: "s1",
@@ -153,7 +153,7 @@ func TestCancel_alreadyCancelledTreatedAsSuccess(t *testing.T) {
 func TestCancel_paidReturnsErrOrderCannotCancel(t *testing.T) {
 	// Arrange
 	repo := newStubOrderRepo()
-	uc := biz.NewOrderUsecase(repo, &stubOutbox{})
+	uc := biz.NewOrderUsecase(repo, &stubOutbox{}, catalogPrices{"p1": 100})
 	created, err := uc.Create(context.Background(), &biz.Order{
 		UserID:    "u1",
 		SessionID: "s1",
@@ -174,7 +174,7 @@ func TestCancel_paidReturnsErrOrderCannotCancel(t *testing.T) {
 func TestMarkPaid_samePaymentIDIsIdempotent(t *testing.T) {
 	// Arrange
 	repo := newStubOrderRepo()
-	uc := biz.NewOrderUsecase(repo, &stubOutbox{})
+	uc := biz.NewOrderUsecase(repo, &stubOutbox{}, catalogPrices{"p1": 100})
 	created, err := uc.Create(context.Background(), &biz.Order{
 		UserID:    "u1",
 		SessionID: "s1",
@@ -196,7 +196,7 @@ func TestMarkPaid_samePaymentIDIsIdempotent(t *testing.T) {
 func TestMarkPaid_differentPaymentIDReturnsConflict(t *testing.T) {
 	// Arrange
 	repo := newStubOrderRepo()
-	uc := biz.NewOrderUsecase(repo, &stubOutbox{})
+	uc := biz.NewOrderUsecase(repo, &stubOutbox{}, catalogPrices{"p1": 100})
 	created, err := uc.Create(context.Background(), &biz.Order{
 		UserID:    "u1",
 		SessionID: "s1",

@@ -56,31 +56,35 @@ func init() {
 	// order.DefaultTotalCents holds the default value on creation for the total_cents field.
 	order.DefaultTotalCents = orderDescTotalCents.Default.(int64)
 	// orderDescCurrency is the schema descriptor for currency field.
-	orderDescCurrency := orderFields[5].Descriptor()
+	orderDescCurrency := orderFields[6].Descriptor()
 	// order.DefaultCurrency holds the default value on creation for the currency field.
 	order.DefaultCurrency = orderDescCurrency.Default.(string)
 	// order.CurrencyValidator is a validator for the "currency" field. It is called by the builders before save.
 	order.CurrencyValidator = orderDescCurrency.Validators[0].(func(string) error)
 	// orderDescStatus is the schema descriptor for status field.
-	orderDescStatus := orderFields[6].Descriptor()
+	orderDescStatus := orderFields[7].Descriptor()
 	// order.DefaultStatus holds the default value on creation for the status field.
 	order.DefaultStatus = orderDescStatus.Default.(string)
 	// order.StatusValidator is a validator for the "status" field. It is called by the builders before save.
 	order.StatusValidator = orderDescStatus.Validators[0].(func(string) error)
+	// orderDescStockReserved is the schema descriptor for stock_reserved field.
+	orderDescStockReserved := orderFields[8].Descriptor()
+	// order.DefaultStockReserved holds the default value on creation for the stock_reserved field.
+	order.DefaultStockReserved = orderDescStockReserved.Default.(bool)
 	// orderDescPaymentID is the schema descriptor for payment_id field.
-	orderDescPaymentID := orderFields[7].Descriptor()
+	orderDescPaymentID := orderFields[9].Descriptor()
 	// order.PaymentIDValidator is a validator for the "payment_id" field. It is called by the builders before save.
 	order.PaymentIDValidator = orderDescPaymentID.Validators[0].(func(string) error)
 	// orderDescWorkflowInstanceID is the schema descriptor for workflow_instance_id field.
-	orderDescWorkflowInstanceID := orderFields[8].Descriptor()
+	orderDescWorkflowInstanceID := orderFields[10].Descriptor()
 	// order.WorkflowInstanceIDValidator is a validator for the "workflow_instance_id" field. It is called by the builders before save.
 	order.WorkflowInstanceIDValidator = orderDescWorkflowInstanceID.Validators[0].(func(string) error)
 	// orderDescCreatedAt is the schema descriptor for created_at field.
-	orderDescCreatedAt := orderFields[9].Descriptor()
+	orderDescCreatedAt := orderFields[11].Descriptor()
 	// order.DefaultCreatedAt holds the default value on creation for the created_at field.
 	order.DefaultCreatedAt = orderDescCreatedAt.Default.(func() time.Time)
 	// orderDescUpdatedAt is the schema descriptor for updated_at field.
-	orderDescUpdatedAt := orderFields[10].Descriptor()
+	orderDescUpdatedAt := orderFields[12].Descriptor()
 	// order.DefaultUpdatedAt holds the default value on creation for the updated_at field.
 	order.DefaultUpdatedAt = orderDescUpdatedAt.Default.(func() time.Time)
 	// order.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.

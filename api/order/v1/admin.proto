@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package order.v1;
+
+option go_package = "gomall/api/order/v1;v1";
+
+import "google/api/annotations.proto";
+import "buf/validate/validate.proto";
+import "order/v1/order.proto";
+
+// Operator-only lookup. It cannot settle, fulfill, cancel or refund orders.
+service AdminOrderService {
+  rpc GetOrderSummary(GetOrderSummaryRequest) returns (OrderSummary) {
+    option (google.api.http) = {get: "/v1/admin/orders/{id}"};
+  }
+}
+
+message GetOrderSummaryRequest {
+  string id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+message OrderSummary {
+  string id = 1;
+  OrderStatus status = 2;
+  int64 total_cents = 3;
+  string currency = 4;
+  string updated_at = 5;
+}

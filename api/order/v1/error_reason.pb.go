@@ -24,37 +24,61 @@ const (
 type ErrorReason int32
 
 const (
-	ErrorReason_ER_UNSPECIFIED         ErrorReason = 0
-	ErrorReason_ORDER_NOT_FOUND        ErrorReason = 1
-	ErrorReason_INVALID_ARGUMENT       ErrorReason = 2
-	ErrorReason_ORDER_CANNOT_CANCEL    ErrorReason = 3
-	ErrorReason_ORDER_ALREADY_PAID     ErrorReason = 4
-	ErrorReason_ORDER_EMPTY_ITEMS      ErrorReason = 5
-	ErrorReason_CHECKOUT_NOT_FOUND     ErrorReason = 6
-	ErrorReason_CHECKOUT_DUPLICATE_KEY ErrorReason = 7
+	ErrorReason_ER_UNSPECIFIED              ErrorReason = 0
+	ErrorReason_ORDER_NOT_FOUND             ErrorReason = 1
+	ErrorReason_INVALID_ARGUMENT            ErrorReason = 2
+	ErrorReason_ORDER_CANNOT_CANCEL         ErrorReason = 3
+	ErrorReason_ORDER_ALREADY_PAID          ErrorReason = 4
+	ErrorReason_ORDER_EMPTY_ITEMS           ErrorReason = 5
+	ErrorReason_CHECKOUT_NOT_FOUND          ErrorReason = 6
+	ErrorReason_CHECKOUT_DUPLICATE_KEY      ErrorReason = 7
+	ErrorReason_PRICE_MISMATCH              ErrorReason = 8
+	ErrorReason_PRODUCT_UNAVAILABLE         ErrorReason = 9
+	ErrorReason_CATALOG_UNAVAILABLE         ErrorReason = 10
+	ErrorReason_PRICE_CONFIRMATION_REQUIRED ErrorReason = 11
+	ErrorReason_COUPON_UNAVAILABLE          ErrorReason = 12
+	ErrorReason_COUPON_ALREADY_EXISTS       ErrorReason = 13
+	ErrorReason_PROMOTIONS_UNAVAILABLE      ErrorReason = 14
+	ErrorReason_FX_UNAVAILABLE              ErrorReason = 15
 )
 
 // Enum value maps for ErrorReason.
 var (
 	ErrorReason_name = map[int32]string{
-		0: "ER_UNSPECIFIED",
-		1: "ORDER_NOT_FOUND",
-		2: "INVALID_ARGUMENT",
-		3: "ORDER_CANNOT_CANCEL",
-		4: "ORDER_ALREADY_PAID",
-		5: "ORDER_EMPTY_ITEMS",
-		6: "CHECKOUT_NOT_FOUND",
-		7: "CHECKOUT_DUPLICATE_KEY",
+		0:  "ER_UNSPECIFIED",
+		1:  "ORDER_NOT_FOUND",
+		2:  "INVALID_ARGUMENT",
+		3:  "ORDER_CANNOT_CANCEL",
+		4:  "ORDER_ALREADY_PAID",
+		5:  "ORDER_EMPTY_ITEMS",
+		6:  "CHECKOUT_NOT_FOUND",
+		7:  "CHECKOUT_DUPLICATE_KEY",
+		8:  "PRICE_MISMATCH",
+		9:  "PRODUCT_UNAVAILABLE",
+		10: "CATALOG_UNAVAILABLE",
+		11: "PRICE_CONFIRMATION_REQUIRED",
+		12: "COUPON_UNAVAILABLE",
+		13: "COUPON_ALREADY_EXISTS",
+		14: "PROMOTIONS_UNAVAILABLE",
+		15: "FX_UNAVAILABLE",
 	}
 	ErrorReason_value = map[string]int32{
-		"ER_UNSPECIFIED":         0,
-		"ORDER_NOT_FOUND":        1,
-		"INVALID_ARGUMENT":       2,
-		"ORDER_CANNOT_CANCEL":    3,
-		"ORDER_ALREADY_PAID":     4,
-		"ORDER_EMPTY_ITEMS":      5,
-		"CHECKOUT_NOT_FOUND":     6,
-		"CHECKOUT_DUPLICATE_KEY": 7,
+		"ER_UNSPECIFIED":              0,
+		"ORDER_NOT_FOUND":             1,
+		"INVALID_ARGUMENT":            2,
+		"ORDER_CANNOT_CANCEL":         3,
+		"ORDER_ALREADY_PAID":          4,
+		"ORDER_EMPTY_ITEMS":           5,
+		"CHECKOUT_NOT_FOUND":          6,
+		"CHECKOUT_DUPLICATE_KEY":      7,
+		"PRICE_MISMATCH":              8,
+		"PRODUCT_UNAVAILABLE":         9,
+		"CATALOG_UNAVAILABLE":         10,
+		"PRICE_CONFIRMATION_REQUIRED": 11,
+		"COUPON_UNAVAILABLE":          12,
+		"COUPON_ALREADY_EXISTS":       13,
+		"PROMOTIONS_UNAVAILABLE":      14,
+		"FX_UNAVAILABLE":              15,
 	}
 )
 
@@ -89,7 +113,7 @@ var File_order_v1_error_reason_proto protoreflect.FileDescriptor
 
 const file_order_v1_error_reason_proto_rawDesc = "" +
 	"\n" +
-	"\x1border/v1/error_reason.proto\x12\border.v1*\xc8\x01\n" +
+	"\x1border/v1/error_reason.proto\x12\border.v1*\x92\x03\n" +
 	"\vErrorReason\x12\x12\n" +
 	"\x0eER_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fORDER_NOT_FOUND\x10\x01\x12\x14\n" +
@@ -98,7 +122,16 @@ const file_order_v1_error_reason_proto_rawDesc = "" +
 	"\x12ORDER_ALREADY_PAID\x10\x04\x12\x15\n" +
 	"\x11ORDER_EMPTY_ITEMS\x10\x05\x12\x16\n" +
 	"\x12CHECKOUT_NOT_FOUND\x10\x06\x12\x1a\n" +
-	"\x16CHECKOUT_DUPLICATE_KEY\x10\aB\x18Z\x16gomall/api/order/v1;v1b\x06proto3"
+	"\x16CHECKOUT_DUPLICATE_KEY\x10\a\x12\x12\n" +
+	"\x0ePRICE_MISMATCH\x10\b\x12\x17\n" +
+	"\x13PRODUCT_UNAVAILABLE\x10\t\x12\x17\n" +
+	"\x13CATALOG_UNAVAILABLE\x10\n" +
+	"\x12\x1f\n" +
+	"\x1bPRICE_CONFIRMATION_REQUIRED\x10\v\x12\x16\n" +
+	"\x12COUPON_UNAVAILABLE\x10\f\x12\x19\n" +
+	"\x15COUPON_ALREADY_EXISTS\x10\r\x12\x1a\n" +
+	"\x16PROMOTIONS_UNAVAILABLE\x10\x0e\x12\x12\n" +
+	"\x0eFX_UNAVAILABLE\x10\x0fB\x18Z\x16gomall/api/order/v1;v1b\x06proto3"
 
 var (
 	file_order_v1_error_reason_proto_rawDescOnce sync.Once

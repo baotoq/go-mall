@@ -67,7 +67,7 @@ func checkoutInput(key, userID string) biz.CheckoutInput {
 
 func TestCheckoutSchedule_RejectsOverflowBeforeScheduling(t *testing.T) {
 	t.Parallel()
-	uc := biz.NewCheckoutUsecase(nil, nil, defaultSagaCfg(), noopLogger())
+	uc := biz.NewCheckoutUsecase(nil, nil, defaultSagaCfg(), noopLogger(), catalogPrices{"p1": 100})
 	in := checkoutInput("new-key", "user")
 	in.Items = []biz.CheckoutItem{{PriceCents: math.MaxInt64, Quantity: 2}}
 	_, _, err := uc.Schedule(t.Context(), in)
@@ -93,7 +93,7 @@ func TestCheckout_DuplicateSameUser_returnsCachedCheckout(t *testing.T) {
 
 	// NewCheckoutUsecase requires a *workflow.Client; pass nil — the idempotency
 	// fast-path returns before touching the client.
-	uc := biz.NewCheckoutUsecase(nil, idem, defaultSagaCfg(), noopLogger())
+	uc := biz.NewCheckoutUsecase(nil, idem, defaultSagaCfg(), noopLogger(), catalogPrices{"p1": 100})
 
 	in := checkoutInput(storedKey, storedUserID)
 
@@ -117,7 +117,7 @@ func TestCheckout_DuplicateDifferentUser_returnsError(t *testing.T) {
 		UserID:     "user-original",
 	}
 
-	uc := biz.NewCheckoutUsecase(nil, idem, defaultSagaCfg(), noopLogger())
+	uc := biz.NewCheckoutUsecase(nil, idem, defaultSagaCfg(), noopLogger(), catalogPrices{"p1": 100})
 	in := checkoutInput(storedKey, "user-different")
 
 	// Act
@@ -131,7 +131,7 @@ func TestCheckout_DuplicateDifferentUser_returnsError(t *testing.T) {
 // (service-layer guard; Schedule returns an error immediately).
 func TestCheckout_EmptyIdempotencyKey_returnsError(t *testing.T) {
 	// Arrange
-	uc := biz.NewCheckoutUsecase(nil, newStubIdempotencyKeyRepo(), defaultSagaCfg(), noopLogger())
+	uc := biz.NewCheckoutUsecase(nil, newStubIdempotencyKeyRepo(), defaultSagaCfg(), noopLogger(), catalogPrices{"p1": 100})
 	in := checkoutInput("", "user-1")
 
 	// Act
@@ -214,7 +214,7 @@ func unwrapAllForTest(err error) error {
 func TestCheckout_zeroMaxPaymentAttempts_returnsError(t *testing.T) {
 	cfg := defaultSagaCfg()
 	cfg.MaxPaymentAttempts = 0
-	uc := biz.NewCheckoutUsecase(nil, newStubIdempotencyKeyRepo(), cfg, noopLogger())
+	uc := biz.NewCheckoutUsecase(nil, newStubIdempotencyKeyRepo(), cfg, noopLogger(), catalogPrices{"p1": 100})
 	in := checkoutInput("new-key-h1", "user-1")
 
 	_, _, err := uc.Schedule(context.Background(), in)
@@ -281,7 +281,7 @@ func TestCheckoutStatus_PendingCheckout_requiresWorkflowOwner(t *testing.T) {
 			payload, err := json.Marshal(checkoutInput("checkout", tc.workflowOwner))
 			require.NoError(t, err)
 			conn := pendingCheckoutConn{input: wrapperspb.String(string(payload))}
-			uc := biz.NewCheckoutUsecase(workflow.NewClient(conn), nil, defaultSagaCfg(), noopLogger())
+			uc := biz.NewCheckoutUsecase(workflow.NewClient(conn), nil, defaultSagaCfg(), noopLogger(), catalogPrices{"p1": 100})
 
 			// Act
 			result, err := uc.Status(context.Background(), "checkout", tc.subject)
@@ -305,7 +305,7 @@ func TestCheckoutSchedule_ConcurrentKeyCollision_rejectsOtherOwner(t *testing.T)
 	payload, err := json.Marshal(checkoutInput("checkout", "owner"))
 	require.NoError(t, err)
 	conn := pendingCheckoutConn{input: wrapperspb.String(string(payload))}
-	uc := biz.NewCheckoutUsecase(workflow.NewClient(conn), newStubIdempotencyKeyRepo(), defaultSagaCfg(), noopLogger())
+	uc := biz.NewCheckoutUsecase(workflow.NewClient(conn), newStubIdempotencyKeyRepo(), defaultSagaCfg(), noopLogger(), catalogPrices{"p1": 100})
 
 	// Act
 	id, _, err := uc.Schedule(context.Background(), checkoutInput("checkout", "other"))

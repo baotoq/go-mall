@@ -3,7 +3,6 @@ package biz
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 
@@ -20,13 +19,17 @@ const TopicPaymentRequested = "payment.requested"
 // Idempotency key: workflow_instance_id (from CheckoutInput.IdempotencyKey).
 // Input: CheckoutInput. Output: order ID string.
 func NewCreateOrderActivity(uc *OrderUsecase) workflow.Activity {
+	return createOrderActivity(uc, true)
+}
+
+func createOrderActivity(uc *OrderUsecase, reserve bool) workflow.Activity {
 	return func(actx workflow.ActivityContext) (any, error) {
 		var in CheckoutInput
 		if err := actx.GetInput(&in); err != nil {
 			return nil, fmt.Errorf("CreateOrderActivity: decode input: %w", err)
 		}
 		ctx := actx.Context()
-		orderID, err := uc.CreateForCheckout(ctx, in)
+		orderID, err := uc.createForCheckout(ctx, in, reserve)
 		if err != nil {
 			return nil, fmt.Errorf("CreateOrderActivity: %w", err)
 		}
@@ -56,8 +59,7 @@ func NewPublishPaymentRequestedActivity(uc *OrderUsecase) workflow.Activity {
 }
 
 // NewCancelOrderActivity cancels an order.
-// Treats ErrOrderCannotCancel (already CANCELLED or terminal state) as success
-// so compensation is idempotent under replay.
+// Replay of CANCELLED succeeds. Never claim to have cancelled a paid order.
 // On success, records the workflow instance in completed_workflows (best-effort).
 func NewCancelOrderActivity(uc *OrderUsecase, completedRepo CompletedWorkflowRepo) workflow.Activity {
 	return func(actx workflow.ActivityContext) (any, error) {
@@ -70,16 +72,7 @@ func NewCancelOrderActivity(uc *OrderUsecase, completedRepo CompletedWorkflowRep
 		if err != nil {
 			return nil, fmt.Errorf("CancelOrderActivity: parse order id: %w", err)
 		}
-		_, err = uc.Cancel(ctx, id)
-		if errors.Is(err, ErrOrderCannotCancel) {
-			// Already in a terminal non-cancellable state — treat as success.
-			if in.WorkflowID != "" {
-				if ierr := completedRepo.Insert(ctx, in.WorkflowID, "FAILED"); ierr != nil {
-					slog.Default().Warn("completedRepo.Insert", "workflow_id", in.WorkflowID, "err", ierr)
-				}
-			}
-			return nil, nil
-		}
+		_, err = uc.cancel(ctx, id, in.WorkflowID)
 		if err != nil {
 			return nil, fmt.Errorf("CancelOrderActivity: %w", err)
 		}
@@ -124,25 +117,7 @@ func NewMarkPaidActivity(uc *OrderUsecase, completedRepo CompletedWorkflowRepo) 
 	}
 }
 
-// CreateForCheckout creates an order in the context of a checkout workflow.
-// The order insert and the order.created outbox event commit atomically in one
-// ent.Tx via repo.CreateWithEvent. WorkflowInstanceID is propagated on the
-// event for downstream correlation.
-// Idempotency: if an order for this workflow instance already exists (Dapr
-// replayed the activity after a worker crash), the existing order is returned
-// without inserting a duplicate row.
-func (uc *OrderUsecase) CreateForCheckout(ctx context.Context, in CheckoutInput) (string, error) {
-	if len(in.Items) == 0 {
-		return "", ErrOrderEmptyItems
-	}
-
-	// Idempotency guard: return the existing order on Dapr replay.
-	if in.IdempotencyKey != "" {
-		if existing, found, err := uc.repo.GetByWorkflowInstanceID(ctx, in.IdempotencyKey); err == nil && found {
-			return existing.ID.String(), nil
-		}
-	}
-
+func (in CheckoutInput) pendingOrder() *Order {
 	items := make([]OrderItem, len(in.Items))
 	for i, it := range in.Items {
 		items[i] = OrderItem{
@@ -151,7 +126,12 @@ func (uc *OrderUsecase) CreateForCheckout(ctx context.Context, in CheckoutInput)
 			Quantity:   it.Quantity,
 		}
 	}
-	o := &Order{
+	return &Order{
+		DisplayCurrency:    in.DisplayCurrency,
+		DisplayLocale:      in.DisplayLocale,
+		FXQuoteToken:       in.FXQuoteToken,
+		CouponCode:         in.CouponCode,
+		CouponQuoteToken:   in.CouponQuoteToken,
 		UserID:             in.UserID,
 		SessionID:          in.SessionID,
 		Items:              items,
@@ -159,11 +139,58 @@ func (uc *OrderUsecase) CreateForCheckout(ctx context.Context, in CheckoutInput)
 		Status:             "PENDING",
 		WorkflowInstanceID: in.IdempotencyKey,
 	}
+}
+
+// CreateForCheckout creates an order in the context of a checkout workflow.
+// The order insert and the order.created outbox event commit atomically in one
+// ent.Tx via repo.CreateWithEvent. WorkflowInstanceID is propagated on the
+// event for downstream correlation.
+// Idempotency: if an order for this workflow instance already exists (Dapr
+// replayed the activity after a worker crash), the existing order is returned
+// without inserting a duplicate row.
+func (uc *OrderUsecase) CreateForCheckout(ctx context.Context, in CheckoutInput) (string, error) {
+	return uc.createForCheckout(ctx, in, true)
+}
+
+func (uc *OrderUsecase) createForCheckout(ctx context.Context, in CheckoutInput, reserve bool) (string, error) {
+	if len(in.Items) == 0 {
+		return "", ErrOrderEmptyItems
+	}
+
+	// Idempotency guard: return the existing order on Dapr replay.
+	if in.IdempotencyKey != "" {
+		existing, found, err := uc.repo.GetByWorkflowInstanceID(ctx, in.IdempotencyKey)
+		if err != nil {
+			return "", err
+		}
+		if found {
+			if existing.UserID != in.UserID {
+				return "", ErrCheckoutDuplicateKey
+			}
+			return existing.ID.String(), nil
+		}
+	}
+
+	o := in.pendingOrder()
 	if err := o.calculateTotals(); err != nil {
 		return "", err
 	}
+	// Check again at persistence time: catalog prices may change while queued.
+	if err := validateCatalogPrices(ctx, uc.catalog, o); err != nil {
+		return "", err
+	}
+	if err := o.restoreQuote(in); err != nil {
+		return "", err
+	}
 	created, err := uc.repo.CreateWithEvent(ctx, o, func(ctx context.Context, tx TxExecer, ord *Order) error {
+		// Pre-upgrade instances retain the original event shape. Catalog
+		// ignores historical envelopes without a reservation request.
+		var lines []StockItem
+		if reserve {
+			lines = stockItems(ord.Items)
+		}
 		_, err := uc.ob.Publish(ctx, tx, TopicOrderCreated, OrderCreatedEvent{
+			Items:              lines,
 			OrderID:            ord.ID.String(),
 			UserID:             ord.UserID,
 			TotalCents:         ord.TotalCents,

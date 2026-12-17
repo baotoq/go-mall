@@ -3,9 +3,27 @@
 
 openapi: 3.0.3
 info:
-    title: OrderService API
+    title: ""
     version: 0.0.1
 paths:
+    /v1/admin/orders/{id}:
+        get:
+            tags:
+                - AdminOrderService
+            operationId: AdminOrderService_GetOrderSummary
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/order.v1.OrderSummary'
     /v1/orders:
         get:
             tags:
@@ -32,6 +50,15 @@ paths:
                   schema:
                     type: integer
                     format: int32
+                - name: useCursor
+                  in: query
+                  description: Cursor mode is opt-in. It returns no global total.
+                  schema:
+                    type: boolean
+                - name: cursor
+                  in: query
+                  schema:
+                    type: string
             responses:
                 "200":
                     description: OK
@@ -158,6 +185,24 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/order.v1.Order'
+    /v1/promotions/coupons:
+        post:
+            tags:
+                - OrderService
+            operationId: OrderService_IssueCoupon
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/order.v1.IssueCouponRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/order.v1.IssueCouponResponse'
 components:
     schemas:
         order.v1.CancelOrderRequest:
@@ -181,6 +226,19 @@ components:
                     type: array
                     items:
                         $ref: '#/components/schemas/order.v1.OrderItem'
+                expectedTotalCents:
+                    type: string
+                couponCode:
+                    type: string
+                couponQuoteToken:
+                    type: string
+                displayCurrency:
+                    type: string
+                    description: 'Indicative display only: the charge, refunds and accounting stay in currency.'
+                fxQuoteToken:
+                    type: string
+                displayLocale:
+                    type: string
         order.v1.CheckoutResponse:
             type: object
             properties:
@@ -216,6 +274,45 @@ components:
                         $ref: '#/components/schemas/order.v1.CreateOrderItem'
                 currency:
                     type: string
+                expectedTotalCents:
+                    type: string
+                    description: Explicitly confirm the quoted total if taxes or shipping apply.
+                couponCode:
+                    type: string
+                couponQuoteToken:
+                    type: string
+                displayCurrency:
+                    type: string
+                    description: 'Indicative display only: the charge, refunds and accounting stay in currency.'
+                fxQuoteToken:
+                    type: string
+                displayLocale:
+                    type: string
+        order.v1.FXQuote:
+            type: object
+            properties:
+                baseCurrency:
+                    type: string
+                baseMinorUnits:
+                    type: string
+                baseFractionDigits:
+                    type: integer
+                    format: int32
+                displayCurrency:
+                    type: string
+                displayMinorUnits:
+                    type: string
+                displayFractionDigits:
+                    type: integer
+                    format: int32
+                numerator:
+                    type: string
+                denominator:
+                    type: string
+                effectiveAt:
+                    type: string
+                expiresAt:
+                    type: string
         order.v1.GetCheckoutStatusResponse:
             type: object
             properties:
@@ -230,6 +327,32 @@ components:
                     format: int32
                 error:
                     type: string
+        order.v1.IssueCouponRequest:
+            type: object
+            properties:
+                code:
+                    type: string
+                currency:
+                    type: string
+                fixedCents:
+                    type: string
+                basisPoints:
+                    type: string
+                minimumCents:
+                    type: string
+                startsAt:
+                    type: string
+                expiresAt:
+                    type: string
+                totalLimit:
+                    type: string
+                perBuyerLimit:
+                    type: string
+        order.v1.IssueCouponResponse:
+            type: object
+            properties:
+                code:
+                    type: string
         order.v1.ListOrdersResponse:
             type: object
             properties:
@@ -240,6 +363,8 @@ components:
                 total:
                     type: integer
                     format: int32
+                nextCursor:
+                    type: string
         order.v1.Order:
             type: object
             properties:
@@ -266,6 +391,22 @@ components:
                     type: string
                 updatedAt:
                     type: string
+                subtotalCents:
+                    type: string
+                taxCents:
+                    type: string
+                shippingCents:
+                    type: string
+                taxBasisPoints:
+                    type: string
+                discountCents:
+                    type: string
+                couponCode:
+                    type: string
+                fxQuote:
+                    $ref: '#/components/schemas/order.v1.FXQuote'
+                displayLocale:
+                    type: string
         order.v1.OrderItem:
             type: object
             properties:
@@ -284,6 +425,20 @@ components:
                     format: int32
                 subtotalCents:
                     type: string
+        order.v1.OrderSummary:
+            type: object
+            properties:
+                id:
+                    type: string
+                status:
+                    type: integer
+                    format: enum
+                totalCents:
+                    type: string
+                currency:
+                    type: string
+                updatedAt:
+                    type: string
         order.v1.UpdateOrderStatusRequest:
             type: object
             properties:
@@ -293,4 +448,6 @@ components:
                     type: integer
                     format: enum
 tags:
+    - name: AdminOrderService
+      description: Operator-only lookup. It cannot settle, fulfill, cancel or refund orders.
     - name: OrderService

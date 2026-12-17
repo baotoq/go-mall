@@ -48,11 +48,17 @@ func (s *OrderService) Checkout(ctx context.Context, req *v1.CheckoutRequest) (*
 	}
 
 	checkoutID, orderID, err := s.checkout.Schedule(ctx, biz.CheckoutInput{
-		IdempotencyKey: req.IdempotencyKey,
-		UserID:         userID,
-		SessionID:      req.SessionId,
-		Currency:       req.Currency,
-		Items:          items,
+		DisplayCurrency:    req.DisplayCurrency,
+		DisplayLocale:      req.DisplayLocale,
+		FXQuoteToken:       req.FxQuoteToken,
+		CouponCode:         req.CouponCode,
+		CouponQuoteToken:   req.CouponQuoteToken,
+		ExpectedTotalCents: req.ExpectedTotalCents,
+		IdempotencyKey:     req.IdempotencyKey,
+		UserID:             userID,
+		SessionID:          req.SessionId,
+		Currency:           req.Currency,
+		Items:              items,
 	})
 	if err != nil {
 		if errors.Is(err, biz.ErrCheckoutDuplicateKey) {

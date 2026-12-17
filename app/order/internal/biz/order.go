@@ -7,6 +7,7 @@ import (
 
 	orderv1 "gomall/api/order/v1"
 	"gomall/pkg/money"
+	"gomall/pkg/pricing"
 
 	"github.com/go-kratos/kratos/v3/errors"
 	"github.com/google/uuid"
@@ -53,6 +54,13 @@ type OrderItem struct {
 }
 
 type Order struct {
+	DisplayCurrency    string
+	DisplayLocale      string
+	FXQuoteToken       string
+	CouponCode         string
+	CouponQuoteToken   string
+	ExpectedTotalCents *int64
+	PriceSnapshot      *pricing.Snapshot
 	ID                 uuid.UUID
 	UserID             string
 	SessionID          string
@@ -60,6 +68,7 @@ type Order struct {
 	TotalCents         int64
 	Currency           string
 	Status             string
+	StockReserved      bool
 	PaymentID          string
 	WorkflowInstanceID string
 	CreatedAt          time.Time
@@ -74,20 +83,26 @@ type OrderRepo interface {
 	// found=false (with nil error) means no such order exists yet.
 	GetByWorkflowInstanceID(ctx context.Context, workflowInstanceID string) (*Order, bool, error)
 	ListByUser(ctx context.Context, userID, status string, page, pageSize int) ([]*Order, int, error)
-	UpdateStatus(ctx context.Context, id uuid.UUID, status string) (*Order, error)
-	MarkPaid(ctx context.Context, id uuid.UUID, paymentID string) (*Order, error)
+	// Transition atomically checks the previous status and commits the optional outbox event.
+	Transition(ctx context.Context, id uuid.UUID, from, to string, emit func(TxExecer) error) (*Order, error)
+	RecordReservation(ctx context.Context, id uuid.UUID) error
+	MarkPaid(ctx context.Context, id uuid.UUID, paymentID string, emit func(TxExecer) error) (*Order, error)
 	// RunInTx executes fn inside a new database transaction. Used by saga
 	// activities that need to commit outbox rows atomically.
 	RunInTx(ctx context.Context, fn func(tx TxExecer) error) error
 }
 
 type OrderUsecase struct {
-	repo OrderRepo
-	ob   OutboxPublisher
+	fxRates *money.FXRates
+	coupons CouponService
+	policy  pricing.Policy
+	repo    OrderRepo
+	ob      OutboxPublisher
+	catalog CatalogClient
 }
 
-func NewOrderUsecase(repo OrderRepo, ob OutboxPublisher) *OrderUsecase {
-	return &OrderUsecase{repo: repo, ob: ob}
+func NewOrderUsecase(repo OrderRepo, ob OutboxPublisher, catalog CatalogClient) *OrderUsecase {
+	return &OrderUsecase{repo: repo, ob: ob, catalog: catalog}
 }
 
 func (uc *OrderUsecase) Create(ctx context.Context, o *Order) (*Order, error) {
@@ -97,10 +112,17 @@ func (uc *OrderUsecase) Create(ctx context.Context, o *Order) (*Order, error) {
 	if err := o.calculateTotals(); err != nil {
 		return nil, err
 	}
+	if err := validateCatalogPrices(ctx, uc.catalog, o); err != nil {
+		return nil, err
+	}
+	if err := o.quote(ctx, uc.policy, uc.coupons, uc.fxRates, o.ExpectedTotalCents); err != nil {
+		return nil, err
+	}
 	o.Status = "PENDING"
 	return uc.repo.CreateWithEvent(ctx, o, func(ctx context.Context, tx TxExecer, created *Order) error {
 		_, err := uc.ob.Publish(ctx, tx, TopicOrderCreated, OrderCreatedEvent{
 			OrderID:    created.ID.String(),
+			Items:      stockItems(created.Items),
 			UserID:     created.UserID,
 			TotalCents: created.TotalCents,
 			Currency:   created.Currency,
@@ -166,24 +188,51 @@ func isValidStatus(s string) bool {
 }
 
 func (uc *OrderUsecase) UpdateStatus(ctx context.Context, id uuid.UUID, status string) (*Order, error) {
+	invalid := errors.BadRequest(orderv1.ErrorReason_INVALID_ARGUMENT.String(), "invalid status transition")
 	if !isValidStatus(status) {
-		return nil, errors.BadRequest(orderv1.ErrorReason_INVALID_ARGUMENT.String(), "invalid status")
+		return nil, invalid
 	}
-	return uc.repo.UpdateStatus(ctx, id, status)
-}
-
-func (uc *OrderUsecase) Cancel(ctx context.Context, id uuid.UUID) (*Order, error) {
+	if status == "CANCELLED" {
+		return uc.Cancel(ctx, id)
+	}
 	cur, err := uc.repo.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	switch cur.Status {
-	case "PAID", "SHIPPED", "DELIVERED":
-		return nil, ErrOrderCannotCancel
-	case "CANCELLED":
+	if status == cur.Status {
 		return cur, nil
 	}
-	return uc.repo.UpdateStatus(ctx, id, "CANCELLED")
+	// Payment confirmation is only accepted through MarkPaid, never as a
+	// caller-supplied status change.
+	switch {
+	case cur.Status == "PAID" && status == "SHIPPED":
+	case cur.Status == "SHIPPED" && status == "DELIVERED":
+	default:
+		return nil, invalid
+	}
+	return uc.repo.Transition(ctx, id, cur.Status, status, nil)
+}
+
+func (uc *OrderUsecase) Cancel(ctx context.Context, id uuid.UUID) (*Order, error) {
+	return uc.cancel(ctx, id, "")
+}
+
+func (uc *OrderUsecase) cancel(ctx context.Context, id uuid.UUID, workflowID string) (*Order, error) {
+	cur, err := uc.repo.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if cur.Status == "CANCELLED" {
+		return cur, nil
+	}
+	// A caller cannot release a workflow's stock behind an in-flight charge.
+	if cur.Status != "PENDING" || cur.WorkflowInstanceID != workflowID {
+		return nil, ErrOrderCannotCancel
+	}
+	return uc.repo.Transition(ctx, id, "PENDING", "CANCELLED", func(tx TxExecer) error {
+		_, err := uc.ob.PublishWithOpts(ctx, tx, TopicStockRelease, StockRelease{OrderID: id.String()}, OutboxPublishOpts{MessageID: id.String() + ":stock-release"})
+		return err
+	})
 }
 
 func (uc *OrderUsecase) MarkPaid(ctx context.Context, id uuid.UUID, paymentID string) (*Order, error) {
@@ -191,7 +240,7 @@ func (uc *OrderUsecase) MarkPaid(ctx context.Context, id uuid.UUID, paymentID st
 	if err != nil {
 		return nil, err
 	}
-	if cur.Status == "PAID" {
+	if cur.Status == "PAID" || cur.Status == "SHIPPED" || cur.Status == "DELIVERED" {
 		// Idempotent replay: same payment_id is success; different payment_id is a conflict.
 		if cur.PaymentID == paymentID {
 			return cur, nil
@@ -201,5 +250,20 @@ func (uc *OrderUsecase) MarkPaid(ctx context.Context, id uuid.UUID, paymentID st
 	if cur.Status == "CANCELLED" {
 		return nil, ErrOrderCannotCancel
 	}
-	return uc.repo.MarkPaid(ctx, id, paymentID)
+	if paymentID == "" {
+		return nil, errors.BadRequest(orderv1.ErrorReason_INVALID_ARGUMENT.String(), "missing payment ID")
+	}
+	return uc.repo.MarkPaid(ctx, id, paymentID, func(tx TxExecer) error {
+		// Historical V1 orders never reserved inventory. Record the payment
+		// but do not initiate fulfillment until a separate reconciliation.
+		if !cur.StockReserved || cur.WorkflowInstanceID == "" {
+			return nil
+		}
+		event := OrderConfirmedEvent{
+			OrderID: id.String(), UserID: cur.UserID, Currency: cur.Currency,
+			TotalCents: cur.TotalCents, Items: stockItems(cur.Items), ConfirmedAt: time.Now().UTC(),
+		}
+		_, err := uc.ob.PublishWithOpts(ctx, tx, TopicOrderConfirmed, event, OutboxPublishOpts{MessageID: id.String() + ":order-confirmed"})
+		return err
+	})
 }

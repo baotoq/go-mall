@@ -8,6 +8,7 @@ import (
 
 	kratosJWT "github.com/go-kratos/kratos/contrib/middleware/jwt/v3"
 	"github.com/go-kratos/kratos/v3/errors"
+	jwtv5 "github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 )
 
@@ -37,4 +38,33 @@ func (s *OrderService) ownedOrder(ctx context.Context, rawID string) (*biz.Order
 		return nil, biz.ErrOrderNotFound
 	}
 	return order, nil
+}
+
+// Only inspect claims installed by the JWT middleware, after ownership has
+// been verified. Ignore unrecognized claim structures and unrelated roles.
+func isOrderAdmin(ctx context.Context) bool { return hasRealmRole(ctx, "order-admin") }
+
+func hasRealmRole(ctx context.Context, required string) bool {
+	claims, ok := kratosJWT.FromContext(ctx)
+	if !ok {
+		return false
+	}
+	mapped, ok := claims.(jwtv5.MapClaims)
+	if !ok {
+		return false
+	}
+	realm, ok := mapped["realm_access"].(map[string]any)
+	if !ok {
+		return false
+	}
+	roles, ok := realm["roles"].([]any)
+	if !ok {
+		return false
+	}
+	for _, role := range roles {
+		if role == required {
+			return true
+		}
+	}
+	return false
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"gomall/app/order/internal/data/ent/order"
 	"gomall/app/order/internal/data/ent/schema"
+	"gomall/pkg/pricing"
 	"strings"
 	"time"
 
@@ -28,10 +29,14 @@ type Order struct {
 	Items []schema.OrderItem `json:"items,omitempty"`
 	// TotalCents holds the value of the "total_cents" field.
 	TotalCents int64 `json:"total_cents,omitempty"`
+	// PriceSnapshot holds the value of the "price_snapshot" field.
+	PriceSnapshot *pricing.Snapshot `json:"price_snapshot,omitempty"`
 	// Currency holds the value of the "currency" field.
 	Currency string `json:"currency,omitempty"`
 	// Status holds the value of the "status" field.
 	Status string `json:"status,omitempty"`
+	// StockReserved holds the value of the "stock_reserved" field.
+	StockReserved bool `json:"stock_reserved,omitempty"`
 	// PaymentID holds the value of the "payment_id" field.
 	PaymentID string `json:"payment_id,omitempty"`
 	// WorkflowInstanceID holds the value of the "workflow_instance_id" field.
@@ -48,8 +53,10 @@ func (*Order) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case order.FieldItems:
+		case order.FieldItems, order.FieldPriceSnapshot:
 			values[i] = new([]byte)
+		case order.FieldStockReserved:
+			values[i] = new(sql.NullBool)
 		case order.FieldTotalCents:
 			values[i] = new(sql.NullInt64)
 		case order.FieldUserID, order.FieldSessionID, order.FieldCurrency, order.FieldStatus, order.FieldPaymentID, order.FieldWorkflowInstanceID:
@@ -105,6 +112,14 @@ func (_m *Order) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.TotalCents = value.Int64
 			}
+		case order.FieldPriceSnapshot:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field price_snapshot", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.PriceSnapshot); err != nil {
+					return fmt.Errorf("unmarshal field price_snapshot: %w", err)
+				}
+			}
 		case order.FieldCurrency:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field currency", values[i])
@@ -116,6 +131,12 @@ func (_m *Order) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field status", values[i])
 			} else if value.Valid {
 				_m.Status = value.String
+			}
+		case order.FieldStockReserved:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field stock_reserved", values[i])
+			} else if value.Valid {
+				_m.StockReserved = value.Bool
 			}
 		case order.FieldPaymentID:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -190,11 +211,17 @@ func (_m *Order) String() string {
 	builder.WriteString("total_cents=")
 	builder.WriteString(fmt.Sprintf("%v", _m.TotalCents))
 	builder.WriteString(", ")
+	builder.WriteString("price_snapshot=")
+	builder.WriteString(fmt.Sprintf("%v", _m.PriceSnapshot))
+	builder.WriteString(", ")
 	builder.WriteString("currency=")
 	builder.WriteString(_m.Currency)
 	builder.WriteString(", ")
 	builder.WriteString("status=")
 	builder.WriteString(_m.Status)
+	builder.WriteString(", ")
+	builder.WriteString("stock_reserved=")
+	builder.WriteString(fmt.Sprintf("%v", _m.StockReserved))
 	builder.WriteString(", ")
 	builder.WriteString("payment_id=")
 	builder.WriteString(_m.PaymentID)

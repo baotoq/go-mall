@@ -38,6 +38,12 @@ service OrderService {
       body: "*"
     };
   }
+  rpc IssueCoupon(IssueCouponRequest) returns (IssueCouponResponse) {
+    option (google.api.http) = {
+      post: "/v1/promotions/coupons"
+      body: "*"
+    };
+  }
   rpc GetCheckoutStatus(GetCheckoutStatusRequest) returns (GetCheckoutStatusResponse) {
     option (google.api.http) = {
       get: "/v1/orders/checkout/{checkout_id}"
@@ -75,6 +81,27 @@ message Order {
   string payment_id = 8;
   string created_at = 9;
   string updated_at = 10;
+  int64 subtotal_cents = 11;
+  int64 tax_cents = 12;
+  int64 shipping_cents = 13;
+  int64 tax_basis_points = 14;
+  int64 discount_cents = 15;
+  string coupon_code = 16;
+  FXQuote fx_quote = 17;
+  string display_locale = 18;
+}
+
+message FXQuote {
+  string base_currency = 1;
+  int64 base_minor_units = 2;
+  int32 base_fraction_digits = 3;
+  string display_currency = 4;
+  int64 display_minor_units = 5;
+  int32 display_fraction_digits = 6;
+  int64 numerator = 7;
+  int64 denominator = 8;
+  string effective_at = 9;
+  string expires_at = 10;
 }
 
 message CreateOrderItem {
@@ -91,6 +118,14 @@ message CreateOrderRequest {
   string session_id = 2 [(buf.validate.field).string.min_len = 1];
   repeated CreateOrderItem items = 3 [(buf.validate.field).repeated.min_items = 1];
   string currency = 4;
+  // Explicitly confirm the quoted total if taxes or shipping apply.
+  optional int64 expected_total_cents = 5;
+  string coupon_code = 6 [(buf.validate.field).string.max_len = 32];
+  string coupon_quote_token = 7 [(buf.validate.field).string.max_len = 64];
+  // Indicative display only: the charge, refunds and accounting stay in currency.
+  string display_currency = 8 [(buf.validate.field).string.max_len = 3];
+  string fx_quote_token = 9 [(buf.validate.field).string.max_len = 64];
+  string display_locale = 10 [(buf.validate.field).string.max_len = 6];
 }
 
 message GetOrderRequest {
@@ -103,11 +138,15 @@ message ListOrdersRequest {
   OrderStatus status = 2;
   int32 page_size = 3;
   int32 page = 4;
+  // Cursor mode is opt-in. It returns no global total.
+  bool use_cursor = 5;
+  string cursor = 6 [(buf.validate.field).string.max_len = 100];
 }
 
 message ListOrdersResponse {
   repeated Order orders = 1;
   int32 total = 2;
+  string next_cursor = 3;
 }
 
 message UpdateOrderStatusRequest {
@@ -126,6 +165,13 @@ message CheckoutRequest {
   string session_id = 3;
   string currency = 4;
   repeated OrderItem items = 5;
+  optional int64 expected_total_cents = 6;
+  string coupon_code = 7 [(buf.validate.field).string.max_len = 32];
+  string coupon_quote_token = 8 [(buf.validate.field).string.max_len = 64];
+  // Indicative display only: the charge, refunds and accounting stay in currency.
+  string display_currency = 9 [(buf.validate.field).string.max_len = 3];
+  string fx_quote_token = 10 [(buf.validate.field).string.max_len = 64];
+  string display_locale = 11 [(buf.validate.field).string.max_len = 6];
 }
 
 message CheckoutResponse {
@@ -143,4 +189,20 @@ message GetCheckoutStatusResponse {
   string payment_id = 3;
   int32 attempts = 4;
   string error = 5;
+}
+
+message IssueCouponRequest {
+  string code = 1 [(buf.validate.field).string.max_len = 32];
+  string currency = 2;
+  int64 fixed_cents = 3;
+  int64 basis_points = 4;
+  int64 minimum_cents = 5;
+  string starts_at = 6; // RFC3339, inclusive
+  string expires_at = 7; // RFC3339, exclusive
+  int64 total_limit = 8;
+  int64 per_buyer_limit = 9;
+}
+
+message IssueCouponResponse {
+  string code = 1;
 }
