@@ -35,7 +35,7 @@ func newCartSvc() *service.CartService {
 }
 
 func TestCartService_GetCart_emptySession(t *testing.T) {
-	_, err := newCartSvc().GetCart(context.Background(), &v1.GetCartRequest{SessionId: ""})
+	_, err := newCartSvc().GetCart(withSubject("owner"), &v1.GetCartRequest{SessionId: ""})
 	assert.Error(t, err)
 }
 
@@ -52,14 +52,14 @@ func TestCartService_AddItem_validation(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := svc.AddItem(context.Background(), tc.req)
+			_, err := svc.AddItem(withSubject("owner"), tc.req)
 			assert.Error(t, err)
 		})
 	}
 }
 
 func TestCartService_AddItem_ok(t *testing.T) {
-	got, err := newCartSvc().AddItem(context.Background(), &v1.AddItemRequest{
+	got, err := newCartSvc().AddItem(withSubject("owner"), &v1.AddItemRequest{
 		SessionId: "s", ProductId: uuid.NewString(), Quantity: 2, PriceCents: 500, Name: "X",
 	})
 	require.NoError(t, err)
@@ -67,18 +67,18 @@ func TestCartService_AddItem_ok(t *testing.T) {
 }
 
 func TestCartService_UpdateItem_invalidProduct(t *testing.T) {
-	_, err := newCartSvc().UpdateItem(context.Background(), &v1.UpdateItemRequest{SessionId: "s", ProductId: "bad"})
+	_, err := newCartSvc().UpdateItem(withSubject("owner"), &v1.UpdateItemRequest{SessionId: "s", ProductId: "bad"})
 	assert.Error(t, err)
 }
 
 func TestCartService_RemoveItem_emptySession(t *testing.T) {
-	_, err := newCartSvc().RemoveItem(context.Background(), &v1.RemoveItemRequest{ProductId: uuid.NewString()})
+	_, err := newCartSvc().RemoveItem(withSubject("owner"), &v1.RemoveItemRequest{ProductId: uuid.NewString()})
 	assert.Error(t, err)
 }
 
 func TestCartService_ClearCart(t *testing.T) {
-	_, err := newCartSvc().ClearCart(context.Background(), &v1.ClearCartRequest{SessionId: "s"})
+	_, err := newCartSvc().ClearCart(withSubject("owner"), &v1.ClearCartRequest{SessionId: "s"})
 	require.NoError(t, err)
-	_, err = newCartSvc().ClearCart(context.Background(), &v1.ClearCartRequest{SessionId: ""})
+	_, err = newCartSvc().ClearCart(withSubject("owner"), &v1.ClearCartRequest{SessionId: ""})
 	assert.Error(t, err)
 }

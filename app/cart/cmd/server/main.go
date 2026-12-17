@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"gomall/pkg/observe"
 	"log/slog"
 	"os"
 
@@ -50,6 +51,11 @@ func main() {
 	flag.Parse()
 	logger := bootstrap.NewLogger(id, Name, Version)
 	klog.SetDefault(logger)
+	stopObserve, err := observe.Start("cart", logger)
+	if err != nil {
+		panic(err)
+	}
+	defer stopObserve()
 
 	c := config.New(
 		config.WithSource(
@@ -68,7 +74,7 @@ func main() {
 		panic(err)
 	}
 	defer daprClient.Close()
-	secret, err := secrets.LoadSecrets(daprClient, logger)
+	secret, err := secrets.LoadSecrets(daprClient, logger, secrets.WithMaxAttempts(12))
 	if err != nil {
 		panic(err)
 	}
@@ -83,6 +89,10 @@ func main() {
 
 	sec := secrets.Parse(secret, "CART_DATABASE_CONNECTION_STRING")
 	bc.Data.Database.Source = sec.DatabaseConnectionString
+	bc.Server.Auth = &conf.Server_Auth{JwksUrl: secret["CART_KEYCLOAK_JWKS_URL"]}
+	if bc.Server.Auth.JwksUrl == "" {
+		bc.Server.Auth.JwksUrl = sec.KeycloakJWKSURL
+	}
 
 	app, cleanup, err := wireApp(bc.Server, bc.Data, logger)
 	if err != nil {

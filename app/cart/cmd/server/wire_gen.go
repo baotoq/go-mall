@@ -23,17 +23,23 @@ import (
 // Injectors from wire.go:
 
 func wireApp(confServer *conf.Server, confData *conf.Data, logger *slog.Logger) (*kratos.App, func(), error) {
-	dataData, cleanup, err := data.NewData(confData, logger)
+	keyfunc, cleanup, err := server.NewCartJWTKeyfunc(confServer)
 	if err != nil {
+		return nil, nil, err
+	}
+	dataData, cleanup2, err := data.NewData(confData, logger)
+	if err != nil {
+		cleanup()
 		return nil, nil, err
 	}
 	cartRepo := data.NewCartRepo(dataData, logger)
 	cartUsecase := biz.NewCartUsecase(cartRepo)
 	cartService := service.NewCartService(cartUsecase)
-	grpcServer := server.NewGRPCServer(confServer, cartService, logger)
-	httpServer := server.NewHTTPServer(confServer, cartService, logger)
+	grpcServer := server.NewGRPCServer(confServer, keyfunc, cartService, logger)
+	httpServer := server.NewHTTPServer(confServer, keyfunc, cartService, logger)
 	app := newApp(logger, grpcServer, httpServer)
 	return app, func() {
+		cleanup2()
 		cleanup()
 	}, nil
 }
