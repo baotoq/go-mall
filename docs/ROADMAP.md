@@ -14,7 +14,7 @@ Repo-grounded roadmap. Each item lists the concrete service(s), files, and infra
 | Dapr | Secret store, Redis-backed Pub/Sub, and a PostgreSQL workflow state store are configured. |
 | Persistence | Postgres + ent ORM per service; auto-migrate on startup |
 | Local dev | Aspire Go AppHost via `make dev` |
-| Checkout | The storefront calls `CreateOrder`. The order service also exposes a payment saga through `Checkout` and `GetCheckoutStatus`. The checked-in config disables the saga by default. |
+| Checkout | The storefront calls `Checkout` and resumes `GetCheckoutStatus` after reload. The default Dapr workflow waits for stock and payment. The storefront verifies the persisted payment before clearing an unchanged cart. |
 | Stock | Informational only — never decremented |
 | Cart prices | Trusted from caller, not validated against catalog |
 | Payment | Ledger only — no gateway SDK |

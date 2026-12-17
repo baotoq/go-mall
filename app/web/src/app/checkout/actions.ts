@@ -9,7 +9,7 @@ import {
   localePattern,
 } from "@/lib/display-currency";
 import { PROTOBUF_JSON } from "@/lib/kratos";
-import { orderReceiptSchema, orderURL } from "@/lib/orders";
+import { getOrderReceipt, orderURL } from "@/lib/orders";
 
 const cents = z.coerce.number().int().nonnegative();
 const couponPattern = /^[A-Z0-9][A-Z0-9_-]{2,31}$/;
@@ -71,6 +71,7 @@ export type PriceQuote = z.infer<typeof quoteSchema>;
 
 export async function placeOrder(
   cartSessionId: string,
+  checkoutId: string,
   expectedTotalCents?: number,
   coupon?: { code: string; quoteToken?: string },
   display?: DisplayPreference & { quoteToken?: string },
@@ -82,6 +83,8 @@ export async function placeOrder(
     return { error: "Sign in again to place your order." };
   }
 
+  if (!z.uuid().safeParse(checkoutId).success)
+    return { error: "Invalid checkout ID." };
   if (!z.uuid().safeParse(cartSessionId).success) {
     return { error: "Your cart is empty." };
   }
@@ -115,6 +118,9 @@ export async function placeOrder(
   }
 
   const currency = cart.items[0].currency;
+  if (!/^[A-Z]{3}$/.test(currency)) {
+    return { error: "An item has an invalid currency. Review your cart." };
+  }
   if (cart.items.some((item) => item.currency !== currency)) {
     return { error: "All items in your cart must use the same currency." };
   }
@@ -130,7 +136,7 @@ export async function placeOrder(
   }
 
   try {
-    const response = await fetch(orderURL, {
+    const response = await fetch(`${orderURL}/checkout`, {
       method: "POST",
       headers: {
         Accept: PROTOBUF_JSON,
@@ -138,6 +144,7 @@ export async function placeOrder(
         "Content-Type": PROTOBUF_JSON,
       },
       body: JSON.stringify({
+        idempotency_key: checkoutId,
         user_id: userId,
         session_id: cartSessionId,
         currency,
@@ -162,14 +169,12 @@ export async function placeOrder(
         ? displayRequest.data.currency || undefined
         : undefined;
     if (response.ok) {
-      const order = orderReceiptSchema.safeParse(await response.json());
-      if (
-        order.success &&
-        order.data.userId === userId &&
-        order.data.fxQuote?.displayCurrency === requestedDisplay
-      ) {
-        return { orderId: order.data.id };
-      }
+      const accepted = z
+        .object({ checkoutId: z.literal(checkoutId) })
+        .safeParse(await response.json());
+      if (accepted.success) return { checkoutId };
+    } else if (response.status === 501) {
+      return { error: "Checkout is disabled. Your cart has been kept." };
     } else if (response.status === 409 || response.status === 503) {
       // Only these explicit rejections are known to precede persistence.
       // Unknown gateway errors still leave the outcome ambiguous.
@@ -244,8 +249,84 @@ export async function placeOrder(
     }
   } catch {
     // The request may have reached the order service before the response was lost.
-    return { error: "We couldn't confirm whether your order was placed." };
   }
+  return {
+    uncertain: true,
+    error: "We couldn't confirm whether your order was placed.",
+  };
+}
 
-  return { error: "We couldn't confirm whether your order was placed." };
+const progressSchema = z.object({
+  state: z.string(),
+  orderId: z.string().optional(),
+  paymentId: z.string().optional(),
+});
+
+export async function checkoutStatus(checkoutId: string) {
+  const session = await auth();
+  const token = session?.access_token;
+  const user = session?.user?.id;
+  if (
+    !token ||
+    !user ||
+    session.error ||
+    !z.uuid().safeParse(checkoutId).success
+  )
+    return { state: "UNAVAILABLE" } as const;
+  try {
+    const response = await fetch(`${orderURL}/checkout/${checkoutId}`, {
+      headers: { Accept: PROTOBUF_JSON, Authorization: `Bearer ${token}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(5000),
+    });
+    if (response.status === 404) return { state: "MISSING" } as const;
+    if (!response.ok) return { state: "UNAVAILABLE" } as const;
+    const { state, orderId, paymentId } = progressSchema.parse(
+      await response.json(),
+    );
+    if (state === "FAILED") return { state } as const;
+    if (state === "COMPLETED" && orderId && paymentId) {
+      const order = await getOrderReceipt(orderId, user, token);
+      if (
+        order?.id === orderId &&
+        order.paymentId === paymentId &&
+        ["PAID", "SHIPPED", "DELIVERED"].includes(order.status ?? "")
+      ) {
+        const cart = order.sessionId
+          ? await getCart(order.sessionId, token)
+          : null;
+        const unchanged =
+          cart &&
+          order.items?.length === cart.items.length &&
+          order.items.every((line) =>
+            cart.items.some(
+              (item) =>
+                item.productId === line.productId &&
+                item.quantity === line.quantity &&
+                item.currency === line.currency &&
+                item.priceCents === line.priceCents,
+            ),
+          );
+        return {
+          state,
+          orderId,
+          sessionId: unchanged ? order.sessionId : undefined,
+          items: order.items,
+        } as const;
+      }
+    }
+    if (
+      [
+        "FAILED_AFTER_PIVOT",
+        "FAILED_COMPENSATION",
+        "PAYMENT_RECONCILIATION",
+        "CANCELED",
+        "TERMINATED",
+      ].includes(state)
+    )
+      return { state: "RECONCILING" } as const;
+    return { state: "PENDING" } as const;
+  } catch {
+    return { state: "UNAVAILABLE" } as const;
+  }
 }

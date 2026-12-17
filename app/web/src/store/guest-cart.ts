@@ -7,6 +7,10 @@ const itemsSchema = z.array(
     id: z.string().min(1),
     name: z.string(),
     imageUrl: z.string(),
+    currency: z
+      .string()
+      .regex(/^[A-Z]{3}$/)
+      .optional(),
     priceCents: z.number().int().nonnegative(),
     quantity: z.number().int().positive(),
   }),

@@ -98,7 +98,9 @@ test("manual order status, filters, totals and cancellation", async ({
   );
 });
 
-test("checkout is unavailable in the default profile", async ({ request }) => {
+test("default checkout validates catalog products before scheduling", async ({
+  request,
+}) => {
   const owner = await account(request);
   expect(
     (
@@ -112,7 +114,7 @@ test("checkout is unavailable in the default profile", async ({ request }) => {
         owner,
       )
     ).status(),
-  ).toBe(501);
+  ).toBe(409);
 });
 
 test("Order HTTP confines reads and mutations to the authenticated owner", {

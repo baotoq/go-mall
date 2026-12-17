@@ -50,6 +50,7 @@ interface CartStore {
 
 export const useCartStore = create<CartStore>((set, get) => {
   let generation = 0;
+  let latestLoad = 0;
   function persist(
     write: (
       sessionId: string,
@@ -103,7 +104,7 @@ export const useCartStore = create<CartStore>((set, get) => {
             productId: item.id,
             name: item.name,
             priceCents: item.priceCents,
-            currency: "USD",
+            currency: item.currency ?? "USD",
             imageUrl: item.imageUrl,
             quantity: 1,
           },
@@ -147,11 +148,13 @@ export const useCartStore = create<CartStore>((set, get) => {
         return;
       }
       const version = ++generation;
+      latestLoad = version;
       try {
         const cart = await getCart(getSessionId(), shopper.token);
         if (cart && version === generation) get().syncFromBackend(cart);
       } finally {
-        if (get().shopper?.id === shopper.id) set({ isLoading: false });
+        if (latestLoad === version && get().shopper?.id === shopper.id)
+          set({ isLoading: false });
       }
     },
     syncFromBackend: (cart: CartData) => {

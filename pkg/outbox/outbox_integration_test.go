@@ -421,3 +421,64 @@ func TestSweep_DeletesOldRows(t *testing.T) {
 
 // daprTopicEvent aliases the Dapr SDK TopicEvent for use in test helpers.
 type daprTopicEvent = common.TopicEvent
+
+func TestSubscribe_ExpiredLease_fencesLateWorker(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		lateErr error
+	}{
+		{"late success", nil},
+		{"late failure", errors.New("late failure")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			resetTables(t)
+			ctx := context.Background()
+			c, err := outbox.NewWithPublisher(testDB, &fakePub{}, defaultCfg(), noopLogger())
+			require.NoError(t, err)
+			event := &daprTopicEvent{ID: "claim", Topic: "test.topic", RawData: []byte(`{}`)}
+			running := make(chan struct{})
+			resume := make(chan struct{})
+			release := sync.OnceFunc(func() { close(resume) })
+			defer release()
+			worker := c.Subscribe(event.Topic, func(context.Context, outbox.Message) error {
+				close(running)
+				<-resume
+				return tc.lateErr
+			})
+			done := make(chan bool, 1)
+			go func() {
+				retry, _ := worker(ctx, event)
+				done <- retry
+			}()
+			select {
+			case <-running:
+			case <-done:
+				t.Fatal("initial handler did not acquire its claim")
+			}
+			attempts := 0
+			replacement := c.Subscribe(event.Topic, func(context.Context, outbox.Message) error {
+				attempts++
+				if attempts == 1 {
+					release()
+					assert.True(t, <-done)
+				}
+				return nil
+			})
+			// Act
+			busy, err := replacement(ctx, event)
+			require.NoError(t, err)
+			require.True(t, busy)
+			_, err = testDB.ExecContext(ctx, `UPDATE inbox_states SET received_at=now()-interval '1 hour' WHERE message_id='claim'`)
+			require.NoError(t, err)
+			retry, err := replacement(ctx, event)
+			// Assert
+			require.NoError(t, err)
+			assert.False(t, retry)
+			duplicate, err := replacement(ctx, event)
+			require.NoError(t, err)
+			assert.False(t, duplicate)
+			assert.Equal(t, 1, attempts)
+		})
+	}
+}

@@ -3,6 +3,7 @@ package biz
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 
 	paymentv1 "gomall/api/payment/v1"
@@ -150,6 +151,9 @@ func (uc *PaymentUsecase) CompletePayment(ctx context.Context, id uuid.UUID) (*P
 
 // FailPayment transitions PENDING → FAILED and publishes payment.failed.
 func (uc *PaymentUsecase) FailPayment(ctx context.Context, id uuid.UUID, reasonCode string) (*Payment, error) {
+	if strings.TrimSpace(reasonCode) == "" {
+		reasonCode = "payment_failed"
+	}
 	return uc.transition(ctx, id, "FAILED", reasonCode, false)
 }
 

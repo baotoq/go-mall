@@ -95,10 +95,7 @@ export async function start(
         request,
         `${payments}/${paymentId}/${outcome}`,
         {
-          ...write(
-            "POST",
-            outcome === "fail" ? { reasonCode: "declined" } : {},
-          ),
+          ...write("POST", {}),
           headers: { "X-Internal-Token": internalToken() },
         },
         owner,

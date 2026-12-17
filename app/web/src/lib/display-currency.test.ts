@@ -9,3 +9,7 @@ it("renders localized zero-decimal and fractional minor units", () => {
     "€9,007,199,254,740,991.02",
   );
 });
+
+it("keeps the catalog usable when an item has a malformed currency", () => {
+  expect(formatMinorAmount(2500, "?")).toBe("Price unavailable");
+});

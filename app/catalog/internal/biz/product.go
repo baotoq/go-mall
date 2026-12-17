@@ -12,6 +12,7 @@ import (
 
 var (
 	ErrProductNotFound = errors.NotFound(v1.ErrorReason_PRODUCT_NOT_FOUND.String(), "product not found")
+	ErrProductReserved = errors.Conflict(v1.ErrorReason_CONFLICT.String(), "product has reserved stock")
 	ErrSlugConflict    = errors.Conflict(v1.ErrorReason_CONFLICT.String(), "slug already exists")
 )
 

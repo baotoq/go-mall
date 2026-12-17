@@ -139,3 +139,69 @@ func TestPaymentGateway_AuthenticatedWebhook_commitsOneOutcomeOnReplay(t *testin
 	assert.Equal(t, keys[0], keys[1])
 	assert.NotEqual(t, keys[0], keys[2])
 }
+
+func TestPaymentGateway_CrashBeforeIntentBinding_redeliveryResumesOnce(t *testing.T) {
+	// Arrange
+	ctx := context.Background()
+	db := database(t)
+	log := slog.Default()
+	ob, err := outbox.New(db, nil, outbox.DefaultConfig(), log)
+	require.NoError(t, err)
+	d, closeData, err := data.NewData(db, ob, log)
+	require.NoError(t, err)
+	t.Cleanup(closeData)
+	var keys []string
+	stripe, err := gateway.NewStripeTest("sk_test_synthetic", signingSecret, testTransport(func(r *http.Request) (*http.Response, error) {
+		key := r.Header.Get("Idempotency-Key")
+		keys = append(keys, key)
+		result := fmt.Sprintf(`{"id":"pi_%s","object":"payment_intent","livemode":false,"amount":1450,"currency":"usd","metadata":{"payment_id":"%s"}}`, key, key)
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(result))}, nil
+	}))
+	require.NoError(t, err)
+	uc := biz.NewPaymentUsecaseWithProvider(data.NewPaymentRepo(d, log), data.NewOutboxPublisher(ob), data.NewIntentStore(d, log), stripe)
+	p, err := uc.CreateFromWorkflow(ctx, biz.CreatePaymentInput{WorkflowInstanceID: "wf", Attempt: 1, OrderID: "order", UserID: "buyer", AmountCents: 1450, Currency: "USD"})
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `INSERT INTO inbox_states(message_id,topic,consumer_id,received_at) VALUES ('req','payment.requested','payment',now()-interval '1 hour')`)
+	require.NoError(t, err)
+	sub := server.NewPaymentSubscriber(uc, ob, log)
+	srv := server.NewHTTPServer(&conf.Server{Http: &conf.Server_HTTP{}}, &conf.Auth{}, service.NewPaymentService(uc), sub, log)
+	deliver := func() string {
+		r := httptest.NewRequest(http.MethodPost, "/dapr/events/payment/requested", strings.NewReader(`{"id":"req","data":{"workflow_instance_id":"wf","attempt":1}}`))
+		r.RemoteAddr = "127.0.0.1:6150"
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, r)
+		return w.Body.String()
+	}
+	// Act
+	first, second := deliver(), deliver()
+	saved, err := uc.GetByID(ctx, p.ID)
+	// Assert
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"status":"SUCCESS"}`, first)
+	assert.JSONEq(t, `{"status":"SUCCESS"}`, second)
+	assert.Equal(t, []string{p.ID.String()}, keys)
+	require.NotNil(t, saved.ProviderIntentID)
+	assert.Equal(t, "pi_"+p.ID.String(), *saved.ProviderIntentID)
+}
+
+func TestPayment_DeclineWithoutReason_publishesExplicitFailure(t *testing.T) {
+	// Arrange
+	ctx := context.Background()
+	db := database(t)
+	log := slog.Default()
+	ob, err := outbox.New(db, nil, outbox.DefaultConfig(), log)
+	require.NoError(t, err)
+	d, cleanup, err := data.NewData(db, ob, log)
+	require.NoError(t, err)
+	t.Cleanup(cleanup)
+	uc := biz.NewPaymentUsecase(data.NewPaymentRepo(d, log), data.NewOutboxPublisher(ob))
+	p, err := uc.CreateFromWorkflow(ctx, biz.CreatePaymentInput{WorkflowInstanceID: "wf", Attempt: 1, OrderID: "order", UserID: "buyer", AmountCents: 1450, Currency: "USD", Provider: "dapr-workflow"})
+	require.NoError(t, err)
+	// Act
+	_, err = uc.FailPayment(ctx, p.ID, "")
+	// Assert
+	require.NoError(t, err)
+	var reason string
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT payload::jsonb->>'reason_code' FROM outbox_messages WHERE topic='payment.failed'`).Scan(&reason))
+	assert.Equal(t, "payment_failed", reason)
+}

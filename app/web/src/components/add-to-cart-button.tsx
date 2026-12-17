@@ -15,6 +15,7 @@ export function AddToCartButton({ product }: { product: Product }) {
       id: product.id,
       name: product.name,
       priceCents: product.priceCents,
+      currency: product.currency,
       imageUrl: product.imageUrl,
     });
     setAdded(true);

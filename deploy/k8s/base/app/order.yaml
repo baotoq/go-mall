@@ -33,6 +33,9 @@ spec:
       containers:
         - name: order
           image: order
+          env:
+            - name: ADMIN_KEYCLOAK_ISSUER
+              value: "http://keycloak/realms/gomall"
           securityContext:
             runAsNonRoot: true
             runAsUser: 65532

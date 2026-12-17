@@ -25,6 +25,7 @@ export function formatMinorAmount(
   locale = "en-US",
   fractionDigits?: number,
 ) {
+  if (!/^[A-Z]{3}$/.test(currency)) return "Price unavailable";
   const language = localePattern.test(locale) ? locale : "en-US";
   const digits =
     fractionDigits ??

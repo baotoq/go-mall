@@ -68,7 +68,21 @@ RETURNING processed_at, (xmax = 0) AS inserted`
 
 const inboxMarkDoneSQL = `UPDATE inbox_states SET processed_at = clock_timestamp(), error = NULL WHERE message_id = $1`
 
-const inboxRollbackSQL = `DELETE FROM inbox_states WHERE message_id = $1 AND processed_at IS NULL`
+// Non-transactional handlers perform idempotent external effects. Claim them
+// with a bounded lease so a dead worker cannot block redelivery indefinitely.
+// The database timestamp fences a late completion or rollback after takeover.
+const leaseInboxSQL = `
+INSERT INTO inbox_states (message_id,topic,consumer_id,received_at)
+VALUES ($1,$2,$3,clock_timestamp())
+ON CONFLICT (message_id) DO UPDATE
+SET received_at=clock_timestamp(), consumer_id=EXCLUDED.consumer_id
+WHERE inbox_states.processed_at IS NULL AND inbox_states.topic=EXCLUDED.topic
+  AND inbox_states.received_at < clock_timestamp() - INTERVAL '2 minutes'
+RETURNING received_at`
+
+const inboxDoneSQL = `SELECT EXISTS (SELECT 1 FROM inbox_states WHERE message_id=$1 AND processed_at IS NOT NULL)`
+const finishLeaseSQL = `UPDATE inbox_states SET processed_at=clock_timestamp(),error=NULL WHERE message_id=$1 AND received_at=$2 AND processed_at IS NULL`
+const inboxRollbackSQL = `DELETE FROM inbox_states WHERE message_id = $1 AND received_at=$2 AND processed_at IS NULL`
 
 func applySchema(ctx context.Context, db *sql.DB) error {
 	_, err := db.ExecContext(ctx, schemaSQL)

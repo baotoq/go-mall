@@ -46,6 +46,7 @@ it("saves with the session and renders the saved product on a new session", asyn
     id: productId,
     name: "Chai pot",
     priceCents: 2000,
+    currency: "USD",
     stock: 2,
   });
   const load = vi

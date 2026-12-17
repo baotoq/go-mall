@@ -4,24 +4,27 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useCartStore } from "@/store/cart";
 import { CheckoutClient } from "../checkout-client";
 
-const { placeOrder, replace, clearCart } = vi.hoisted(() => ({
+const { placeOrder, checkoutStatus, replace, clearCart } = vi.hoisted(() => ({
   placeOrder: vi.fn(),
+  checkoutStatus: vi.fn(),
   replace: vi.fn(),
   clearCart: vi.fn(),
 }));
-vi.mock("../actions", () => ({ placeOrder }));
+vi.mock("../actions", () => ({ placeOrder, checkoutStatus }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 
 const cartId = "8a6de5ee-f7e2-4e0c-95cf-194b28b7ff12";
 
 beforeEach(() => {
   vi.resetAllMocks();
+  localStorage.clear();
   localStorage.setItem("cart_session_id", cartId);
   useCartStore.setState({
     items: [
       {
         id: "prod-1",
         name: "Test Widget",
+        currency: "USD",
         priceCents: 2999,
         imageUrl: "",
         quantity: 2,
@@ -33,14 +36,32 @@ beforeEach(() => {
   });
 });
 
+function paid(orderId: string) {
+  checkoutStatus.mockResolvedValue({
+    state: "COMPLETED",
+    orderId,
+    sessionId: cartId,
+    items: [
+      { productId: "prod-1", quantity: 2, priceCents: 2999, currency: "USD" },
+    ],
+  });
+  return { checkoutId: cartId };
+}
+
 describe("CheckoutClient", () => {
   it("submits the cart and opens the persisted order receipt", async () => {
-    placeOrder.mockResolvedValueOnce({ orderId: "order-123" });
+    placeOrder.mockResolvedValueOnce(paid("order-123"));
     render(<CheckoutClient />);
 
     await userEvent.click(screen.getByRole("button", { name: "Place order" }));
 
-    expect(placeOrder).toHaveBeenCalledWith(cartId);
+    expect(placeOrder).toHaveBeenCalledWith(
+      cartId,
+      expect.any(String),
+      undefined,
+      undefined,
+      undefined,
+    );
     expect(replace).toHaveBeenCalledWith("/checkout/success?id=order-123");
     expect(clearCart).toHaveBeenCalledOnce();
   });
@@ -59,7 +80,7 @@ describe("CheckoutClient", () => {
           currency: "USD",
         },
       })
-      .mockResolvedValueOnce({ orderId: "new-order" });
+      .mockResolvedValueOnce(paid("new-order"));
     render(<CheckoutClient />);
 
     await userEvent.click(screen.getByRole("button", { name: "Place order" }));
@@ -74,7 +95,13 @@ describe("CheckoutClient", () => {
         name: "Confirm total and place order",
       }),
     );
-    expect(placeOrder).toHaveBeenLastCalledWith(cartId, 6798);
+    expect(placeOrder).toHaveBeenLastCalledWith(
+      cartId,
+      expect.any(String),
+      6798,
+      undefined,
+      undefined,
+    );
     expect(replace).toHaveBeenCalledWith("/checkout/success?id=new-order");
   });
 
@@ -114,10 +141,16 @@ describe("CheckoutClient", () => {
     expect((await screen.findByRole("alert")).textContent).toBe(
       "Coupon expired.",
     );
-    expect(placeOrder).toHaveBeenLastCalledWith(cartId, 4998, {
-      code: "SAVE10",
-      quoteToken: token,
-    });
+    expect(placeOrder).toHaveBeenLastCalledWith(
+      cartId,
+      expect.any(String),
+      4998,
+      {
+        code: "SAVE10",
+        quoteToken: token,
+      },
+      undefined,
+    );
     expect(replace).not.toHaveBeenCalled();
     expect(clearCart).not.toHaveBeenCalled();
 
@@ -148,7 +181,7 @@ describe("CheckoutClient", () => {
           },
         },
       })
-      .mockResolvedValueOnce({ orderId: "fx-order" });
+      .mockResolvedValueOnce(paid("fx-order"));
     render(<CheckoutClient display={{ locale: "en-US", currency: "JPY" }} />);
     await userEvent.click(
       screen.getByRole("button", { name: "Preview converted total" }),
@@ -162,11 +195,17 @@ describe("CheckoutClient", () => {
         name: "Confirm total and place order",
       }),
     );
-    expect(placeOrder).toHaveBeenLastCalledWith(cartId, 5998, undefined, {
-      currency: "JPY",
-      locale: "en-US",
-      quoteToken: token,
-    });
+    expect(placeOrder).toHaveBeenLastCalledWith(
+      cartId,
+      expect.any(String),
+      5998,
+      undefined,
+      {
+        currency: "JPY",
+        locale: "en-US",
+        quoteToken: token,
+      },
+    );
     await waitFor(() =>
       expect(replace).toHaveBeenCalledWith("/checkout/success?id=fx-order"),
     );
@@ -195,4 +234,19 @@ describe("CheckoutClient", () => {
     useCartStore.setState({ isLoading: false });
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/cart"));
   });
+});
+
+it("keeps the cart and reuses the stored checkout on reload while payment is pending", async () => {
+  placeOrder.mockResolvedValue({ checkoutId: cartId });
+  checkoutStatus.mockResolvedValue({ state: "PENDING" });
+  const first = render(<CheckoutClient />);
+  await userEvent.click(screen.getByRole("button", { name: "Place order" }));
+  await screen.findByText(/Waiting for stock/);
+  first.unmount();
+  render(<CheckoutClient />);
+  await screen.findByText(/Waiting for stock/);
+  expect(placeOrder).toHaveBeenCalledOnce();
+  expect(checkoutStatus).toHaveBeenLastCalledWith(placeOrder.mock.calls[0][1]);
+  expect(clearCart).not.toHaveBeenCalled();
+  expect(replace).not.toHaveBeenCalled();
 });

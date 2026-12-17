@@ -9,7 +9,7 @@ import {
   type Page,
   test,
 } from "@playwright/test";
-import { account, paymentURL } from "./api";
+import { account, api, body, catalogOperator, paymentURL, write } from "./api";
 import { catalogURL, headphones, localURL, orderURL, signIn } from "./fixtures";
 import { poll, start } from "./saga-fixture";
 
@@ -350,8 +350,8 @@ async function openCheckout(page: Page, request: APIRequestContext) {
 async function expectCheckoutError(page: Page) {
   await page.getByRole("button", { name: "Place order" }).click();
   await expect(
-    page.getByRole("alert").filter({ hasText: /whether your order/i }),
-  ).toHaveText("We couldn't confirm whether your order was placed.");
+    page.getByRole("alert").filter({ hasText: /Checkout failed/i }),
+  ).toHaveText("Checkout failed. Your cart has been kept.", { timeout: 45000 });
   await page.goto("/cart");
   await expect(
     page.getByRole("heading", { name: "Cart (1 item)" }),
@@ -376,7 +376,7 @@ test("checkout retains the cart when the real Order write fails", async ({
   }
 });
 
-test("checkout retains the cart when the response is lost after the order commits", async ({
+test("checkout recovers a lost scheduling response without resubmitting or clearing the cart", async ({
   page,
   request,
 }) => {
@@ -384,7 +384,22 @@ test("checkout retains the cart when the response is lost after the order commit
   const fault = join(dirname(await ownedApphost()), "drop-order-response");
   await writeFile(fault, userId, { mode: 0o600 });
   try {
-    await expectCheckoutError(page);
+    await page.getByRole("button", { name: "Place order" }).click();
+    await expect(page.getByText(/Waiting for stock and payment/)).toBeVisible({
+      timeout: 45000,
+    });
+    await expect
+      .poll(
+        () => sql(`SELECT count(*) FROM orders WHERE user_id = '${userId}'`),
+        poll,
+      )
+      .toBe("1");
+    await page.goto("/cart");
+    await expect(
+      page.getByRole("heading", { name: "Cart (1 item)" }),
+    ).toBeVisible();
+    await page.goto("/checkout");
+    await expect(page.getByText(/Waiting for stock and payment/)).toBeVisible();
     const response = await request.get(`${orderURL}/v1/orders`, {
       headers: {
         Accept: "application/protojson",
@@ -407,4 +422,49 @@ test("checkout retains the cart when the response is lost after the order commit
   } finally {
     await rm(fault, { force: true });
   }
+});
+
+test("JPY checkout uses catalog currency and retains the cart on stock rejection", async ({
+  page,
+  request,
+}) => {
+  await signIn(page, request);
+  const product = await body<{ id: string }>(
+    await api(
+      request,
+      `${catalogURL}/v1/products`,
+      write("POST", {
+        name: "Yen fixture",
+        slug: `yen-${randomUUID()}`,
+        currency: "JPY",
+        priceCents: "2500",
+        stock: 1,
+      }),
+      await catalogOperator(),
+    ),
+  );
+  await page.goto(`/products/${product.id}`);
+  await expect(page.getByText("¥2,500", { exact: true })).toBeVisible();
+  const added = page.waitForResponse(
+    (r) => r.url().includes("/items") && r.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: /add to cart/i }).click();
+  expect((await (await added).json()).items[0].currency).toBe("JPY");
+  await page.goto("/cart");
+  const changed = page.waitForResponse(
+    (r) => r.request().method() === "PUT" && r.url().includes("/items/"),
+  );
+  await page.getByRole("button", { name: "+", exact: true }).click();
+  await changed;
+  await page.goto("/checkout");
+  await expect(page.getByText("Order currency (JPY)")).toBeAttached();
+  await page.getByLabel("Display currency").selectOption("");
+  await page.getByRole("button", { name: "Place order" }).click();
+  await expect(
+    page.getByText("Checkout failed. Your cart has been kept."),
+  ).toBeVisible({ timeout: 45000 });
+  await page.goto("/cart");
+  await expect(
+    page.getByRole("heading", { name: "Cart (2 items)" }),
+  ).toBeVisible();
 });

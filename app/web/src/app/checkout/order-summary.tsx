@@ -12,6 +12,7 @@ interface OrderSummaryProps {
 
 export function OrderSummary({ items, quote, locale }: OrderSummaryProps) {
   const currency = quote?.currency ?? items[0]?.currency ?? "USD";
+  const mixed = items.some((item) => (item.currency ?? "USD") !== currency);
   const format = (amount: number) =>
     formatMinorAmount(amount, currency, locale);
   const subtotalCents = items.reduce(
@@ -32,7 +33,11 @@ export function OrderSummary({ items, quote, locale }: OrderSummaryProps) {
               )}
             </span>
             <span className="shrink-0 font-medium">
-              {format(item.priceCents * item.quantity)}
+              {formatMinorAmount(
+                item.priceCents * item.quantity,
+                item.currency ?? "USD",
+                locale,
+              )}
             </span>
           </div>
         ))}
@@ -62,7 +67,11 @@ export function OrderSummary({ items, quote, locale }: OrderSummaryProps) {
       )}
       <div className="flex justify-between font-bold text-base">
         <span>Total</span>
-        <span>{format(quote?.totalCents ?? subtotalCents)}</span>
+        <span>
+          {mixed
+            ? "Multiple currencies"
+            : format(quote?.totalCents ?? subtotalCents)}
+        </span>
       </div>
       {quote?.fx && (
         <p className="text-sm text-muted-foreground">

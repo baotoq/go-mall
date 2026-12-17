@@ -85,8 +85,9 @@ make test-e2e-full
 ```
 
 `make test-e2e-smoke` runs the pull request cases. `make test-e2e` runs the
-storefront, HTTP, and gRPC cases. `make test-e2e-full` adds the Dapr saga and
-recovery profiles and starts a fresh Aspire stack for each profile. Recovery
+storefront, HTTP, and gRPC cases. `make test-e2e-full` adds the Dapr saga,
+recovery, Temporal and pricing profiles. Each uses a fresh Aspire stack.
+Install the Temporal CLI or set `GOMALL_E2E_TEMPORAL_BIN` to its executable. Recovery
 restarts the Order resource and injects faults into its disposable database.
 Use `DAPRD_PATH` for a custom runtime path or `ASPIRE` for a custom CLI path.
 See the [test plan and coverage inventory](docs/e2e-test-plan.md) for the cases
@@ -155,15 +156,22 @@ app/<service>/
 
 ### Cross-service calls
 
-The `web` Next.js app acts as a BFF orchestrator for the checkout flow:
-- `GET http://localhost:8002/v1/carts/:sessionId` (cart)
-- `POST http://localhost:8004/v1/orders` (order)
-
-Go services do not call each other directly.
+The storefront reads the signed-in cart and starts `POST /v1/orders/checkout`.
+It saves the checkout ID for that account and cart so a reload can resume
+`GET /v1/orders/checkout/{id}`. After stock reservation and payment, it checks
+the persisted order and payment ID before clearing an unchanged cart.
+For local development, [complete the ledger payment](app/order/README.md#dev-mode-quickstart)
+from a trusted client. The storefront has no settlement credentials.
 
 ### Authentication
 
 Catalog read endpoints are public. Catalog writes and all Order RPCs require a Keycloak JWT. Order uses its subject to scope access to the customer’s orders and checkouts. The Dapr secret store supplies `KEYCLOAK_JWKS_URL`, with `ORDER_KEYCLOAK_JWKS_URL` taking precedence for Order.
+
+The base Catalog and Order deployments expect the admin token issuer
+`http://keycloak/realms/gomall`. Set `ADMIN_KEYCLOAK_ISSUER` on both deployments
+to the realm's exact issuer when using a different Keycloak hostname.
+Supply `KEYCLOAK_JWKS_URL` and a private `PAYMENT_INTERNAL_TOKEN` in the Dapr
+secret store before exposing the Payment service.
 
 ### Dapr
 

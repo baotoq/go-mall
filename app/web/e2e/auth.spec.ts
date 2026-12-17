@@ -17,6 +17,12 @@ test.describe("Auth", () => {
     request,
   }) => {
     await signIn(page, request);
+    // The server-rendered header can appear before its click handler is ready.
+    // Wait for the signed-in cart to finish loading on the client.
+    await page.goto("/cart");
+    await expect(
+      page.getByRole("heading", { name: "Your cart is empty" }),
+    ).toBeVisible();
     await page.getByRole("button", { name: /sign out/i }).click();
     await expect(page.getByRole("link", { name: /sign in/i })).toBeVisible();
     await page.goto("/checkout");

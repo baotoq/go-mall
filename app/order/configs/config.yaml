@@ -10,7 +10,7 @@ data:
     driver: postgres
     source: ""
 saga:
-  enabled: false
+  enabled: true
   max_payment_attempts: 3
   per_attempt_timeout: 60s
   payment_initial_delay: 0.5s

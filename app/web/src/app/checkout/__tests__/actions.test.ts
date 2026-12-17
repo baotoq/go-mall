@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getOrderReceipt } from "@/lib/orders";
-import { placeOrder } from "../actions";
+import { checkoutStatus, placeOrder } from "../actions";
 
 const { auth, getCart } = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -25,7 +25,7 @@ afterEach(() => {
 describe("placeOrder", () => {
   it("requires a signed-in customer before loading the cart", async () => {
     auth.mockResolvedValue(null);
-    expect(await placeOrder(cartId)).toHaveProperty("error");
+    expect(await placeOrder(cartId, cartId)).toHaveProperty("error");
     expect(getCart).not.toHaveBeenCalled();
   });
 
@@ -56,6 +56,7 @@ describe("placeOrder", () => {
       "We couldn't check the coupon. Try again in a moment.",
     ],
     ["UNKNOWN", 503, "We couldn't confirm whether your order was placed."],
+    ["DISABLED", 501, "Checkout is disabled. Your cart has been kept."],
   ] as const)(
     "handles %s without retrying the order",
     async (reason, status, error) => {
@@ -77,7 +78,9 @@ describe("placeOrder", () => {
         .fn()
         .mockResolvedValue(Response.json({ reason }, { status }));
       vi.stubGlobal("fetch", fetchOrder);
-      expect(await placeOrder(cartId)).toEqual({ error });
+      expect(await placeOrder(cartId, cartId)).toEqual(
+        reason === "UNKNOWN" ? { error, uncertain: true } : { error },
+      );
       expect(fetchOrder).toHaveBeenCalledTimes(1);
     },
   );
@@ -109,7 +112,7 @@ describe("placeOrder", () => {
     );
     vi.stubGlobal("fetch", fetchOrder);
 
-    expect(await placeOrder(cartId)).toEqual({
+    expect(await placeOrder(cartId, cartId)).toEqual({
       quote: {
         subtotalCents: 100,
         discountCents: 0,
@@ -122,7 +125,7 @@ describe("placeOrder", () => {
       },
     });
     expect(fetchOrder).toHaveBeenCalledOnce();
-    await placeOrder(cartId, 148);
+    await placeOrder(cartId, cartId, 148);
     expect(JSON.parse(fetchOrder.mock.calls[1][1].body)).toMatchObject({
       expected_total_cents: 148,
     });
@@ -159,10 +162,12 @@ describe("placeOrder", () => {
           { status: 409 },
         ),
       )
-      .mockResolvedValueOnce(Response.json({ ...receipt, totalCents: "90" }));
+      .mockResolvedValueOnce(Response.json({ checkoutId: cartId }));
     vi.stubGlobal("fetch", fetchOrder);
 
-    const result = await placeOrder(cartId, undefined, { code: "save25" });
+    const result = await placeOrder(cartId, cartId, undefined, {
+      code: "save25",
+    });
     expect(result.quote).toMatchObject({
       couponCode: "SAVE25",
       discountCents: 25,
@@ -174,8 +179,11 @@ describe("placeOrder", () => {
       "SAVE25",
     );
     expect(
-      await placeOrder(cartId, 90, { code: "SAVE25", quoteToken: token }),
-    ).toEqual({ orderId: receipt.id });
+      await placeOrder(cartId, cartId, 90, {
+        code: "SAVE25",
+        quoteToken: token,
+      }),
+    ).toEqual({ checkoutId: cartId });
     expect(JSON.parse(fetchOrder.mock.calls[1][1].body)).toMatchObject({
       coupon_code: "SAVE25",
       coupon_quote_token: token,
@@ -200,10 +208,12 @@ describe("placeOrder", () => {
         },
       ],
     });
-    const fetchOrder = vi.fn().mockResolvedValue(Response.json(receipt));
+    const fetchOrder = vi
+      .fn()
+      .mockResolvedValue(Response.json({ checkoutId: cartId }));
     vi.stubGlobal("fetch", fetchOrder);
 
-    expect(await placeOrder(cartId)).toEqual({ orderId: receipt.id });
+    expect(await placeOrder(cartId, cartId)).toEqual({ checkoutId: cartId });
     expect(getCart).toHaveBeenCalledWith(cartId, "token");
     const [, options] = fetchOrder.mock.calls[0];
     expect(options.headers.Authorization).toBe("Bearer token");
@@ -232,4 +242,108 @@ describe("getOrderReceipt", () => {
       totalCents: 9999,
     });
   });
+});
+
+it("schedules checkout with a stable key and never treats an accepted order as paid", async () => {
+  auth.mockResolvedValue({
+    user: { id: receipt.userId },
+    access_token: "token",
+  });
+  getCart.mockResolvedValue({
+    items: [
+      { productId: "sku", priceCents: 9999, currency: "EUR", quantity: 1 },
+    ],
+  });
+  const fetchOrder = vi
+    .fn()
+    .mockResolvedValue(
+      Response.json({ checkoutId: cartId, orderId: receipt.id }),
+    );
+  vi.stubGlobal("fetch", fetchOrder);
+  expect(await placeOrder(cartId, cartId)).toEqual({ checkoutId: cartId });
+  expect(fetchOrder.mock.calls[0][0]).toMatch(/\/v1\/orders\/checkout$/);
+  expect(JSON.parse(fetchOrder.mock.calls[0][1].body)).toMatchObject({
+    idempotency_key: cartId,
+    currency: "EUR",
+  });
+});
+
+it("requires payment evidence on the persisted order before confirming checkout", async () => {
+  auth.mockResolvedValue({
+    user: { id: receipt.userId },
+    access_token: "token",
+  });
+  const completed = {
+    state: "COMPLETED",
+    orderId: receipt.id,
+    paymentId: "pay",
+  };
+  const fetchOrder = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json(completed))
+    .mockResolvedValueOnce(Response.json({ ...receipt, status: "PENDING" }))
+    .mockResolvedValueOnce(Response.json(completed))
+    .mockResolvedValueOnce(
+      Response.json({ ...receipt, status: "SHIPPED", paymentId: "pay" }),
+    );
+  vi.stubGlobal("fetch", fetchOrder);
+  expect(await checkoutStatus(cartId)).toEqual({ state: "PENDING" });
+  expect(await checkoutStatus(cartId)).toMatchObject({
+    state: "COMPLETED",
+    orderId: receipt.id,
+  });
+});
+
+it("keeps a cart changed in another tab after payment", async () => {
+  auth.mockResolvedValue({
+    user: { id: receipt.userId },
+    access_token: "token",
+  });
+  const item = {
+    productId: "sku",
+    priceCents: 9999,
+    currency: "USD",
+    quantity: 1,
+  };
+  getCart.mockResolvedValue({ items: [{ ...item, quantity: 2 }] });
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json({
+          state: "COMPLETED",
+          orderId: receipt.id,
+          paymentId: "pay",
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          ...receipt,
+          status: "PAID",
+          paymentId: "pay",
+          sessionId: cartId,
+          items: [item],
+        }),
+      ),
+  );
+  const result = await checkoutStatus(cartId);
+  expect(result.state).toBe("COMPLETED");
+  expect(result).not.toHaveProperty("sessionId", cartId);
+});
+
+it("rejects a malformed cart currency before scheduling checkout", async () => {
+  auth.mockResolvedValue({
+    user: { id: receipt.userId },
+    access_token: "token",
+  });
+  getCart.mockResolvedValue({
+    items: [{ productId: "sku", currency: "?", priceCents: 100, quantity: 1 }],
+  });
+  const send = vi.fn();
+  vi.stubGlobal("fetch", send);
+  expect(await placeOrder(cartId, cartId)).toEqual({
+    error: "An item has an invalid currency. Review your cart.",
+  });
+  expect(send).not.toHaveBeenCalled();
 });

@@ -8,6 +8,7 @@ import (
 	"gomall/app/catalog/internal/data/ent"
 	"gomall/app/catalog/internal/data/ent/predicate"
 	entproduct "gomall/app/catalog/internal/data/ent/product"
+	"gomall/app/catalog/internal/data/ent/stockreservation"
 
 	"github.com/google/uuid"
 )
@@ -132,12 +133,31 @@ func (r *productRepo) Update(ctx context.Context, p *biz.Product) (*biz.Product,
 	return entToProduct(out), nil
 }
 
+// Lock the SKU before checking its reservations. A concurrent Reserve either
+// commits first (visible to the next statement) or observes the deleted SKU.
+func lockForDelete(ctx context.Context, tx *ent.Tx, id uuid.UUID) error {
+	if _, err := tx.ExecContext(ctx, "SELECT id FROM products WHERE id=$1 FOR UPDATE", id); err != nil {
+		return err
+	}
+	held, err := tx.StockReservation.Query().Where(stockreservation.ProductID(id), stockreservation.StatusEQ(stockreservation.StatusReserved)).Exist(ctx)
+	if err != nil {
+		return err
+	}
+	if held {
+		return biz.ErrProductReserved
+	}
+	return nil
+}
+
 func (r *productRepo) Delete(ctx context.Context, id uuid.UUID) error {
 	tx, err := r.data.db.Tx(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err = lockForDelete(ctx, tx, id); err != nil {
+		return err
+	}
 	err = tx.Product.DeleteOneID(id).Exec(ctx)
 	if ent.IsNotFound(err) {
 		return biz.ErrProductNotFound
@@ -157,11 +177,14 @@ func (r *productRepo) DeleteAll(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	defer tx.Rollback()
-	ids, err := tx.Product.Query().IDs(ctx)
+	ids, err := tx.Product.Query().Order(entproduct.ByID()).IDs(ctx)
 	if err != nil {
 		return 0, err
 	}
 	for _, id := range ids {
+		if err = lockForDelete(ctx, tx, id); err != nil {
+			return 0, err
+		}
 		n, err := tx.Product.Delete().Where(entproduct.ID(id)).Exec(ctx)
 		if err != nil {
 			return 0, err

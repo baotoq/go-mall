@@ -100,7 +100,7 @@ The `saga:` block in `configs/config.yaml` controls the saga subsystem:
 
 ```yaml
 saga:
-  enabled: false
+  enabled: true
   max_payment_attempts: 3
   per_attempt_timeout: 60s
   payment_initial_delay: 0.5s
@@ -110,11 +110,17 @@ saga:
   drain_timeout: 30s
 ```
 
-When `saga.enabled=false`, the `Checkout` RPC returns `501 Unimplemented` and callers fall back to the manual `CreateOrder` mode. The stock wait and the initial payment wait both use per_attempt_timeout.
+When `saga.enabled=false`, the `Checkout` RPC returns `501 Unimplemented` and the storefront keeps the cart. Direct API clients can still use manual `CreateOrder`. The stock wait and the initial payment wait both use per_attempt_timeout.
 
 ## Dev mode quickstart
 
-Set `saga.enabled=true` in `configs/config.yaml` before running `make dev`. Aspire starts the order service on port `8004`, payment on port `8003`, and configures the order Dapr sidecar with `workflowstore`. Set `ACCESS_TOKEN` to a Keycloak access token for the checkout owner and use that same account for `PAYMENT_ACCESS_TOKEN`.
+Run `make dev` with the default saga settings. Aspire starts the order service on port `8004`, payment on port `8003`, and configures the order Dapr sidecar with `workflowstore`. Set `ACCESS_TOKEN` to a Keycloak access token for the checkout owner and use that same account for `PAYMENT_ACCESS_TOKEN`.
+
+The local ledger needs a trusted client to complete or decline each payment.
+Set `PAYMENT_INTERNAL_TOKEN` from the local Dapr secret store and keep it out of
+the browser. For a checkout started in the storefront, find the pending payment
+with the buyer's authenticated `GET /v1/payments` and use step 3 or 4 below.
+The storefront polls until the workflow confirms the outcome.
 
 ```bash
 # 1. Use an existing, in-stock Catalog item (jq required).
@@ -142,14 +148,16 @@ curl -H "Authorization: Bearer ${ACCESS_TOKEN}" \
 # 3. Simulate happy-path payment completion (drives the saga forward)
 curl -X POST http://localhost:8003/v1/payments/<payment_id>/complete \
   -H "Authorization: Bearer $PAYMENT_ACCESS_TOKEN" \
+  -H "X-Internal-Token: $PAYMENT_INTERNAL_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{}'
 ```
 
 ```bash
-# 4. Simulate failure (compensates the order)
+# 4. Alternatively, decline the attempt. Exhausting retries cancels the order.
 curl -X POST http://localhost:8003/v1/payments/<payment_id>/fail \
   -H "Authorization: Bearer $PAYMENT_ACCESS_TOKEN" \
+  -H "X-Internal-Token: $PAYMENT_INTERNAL_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"reason_code": "insufficient_funds"}'
 ```

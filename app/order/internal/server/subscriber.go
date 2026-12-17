@@ -105,6 +105,10 @@ func (s *OrderSubscriber) handlePaymentFailed(ctx context.Context, evt paymentRe
 		s.log.Warn("order subscriber: payment.failed missing workflow_instance_id, skipping")
 		return nil
 	}
+	// Older payment.failed envelopes can predate the producer fallback.
+	if evt.ReasonCode == "" {
+		evt.ReasonCode = "payment_failed"
+	}
 	result := biz.PaymentResult{
 		OrderID:    evt.OrderID,
 		Success:    false,

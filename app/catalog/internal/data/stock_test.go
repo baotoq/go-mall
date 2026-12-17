@@ -250,3 +250,36 @@ func TestStock_OutboxFailure_rollsBackInboxAndReservation(t *testing.T) {
 	assert.Zero(t, stockLeft(t, id))
 	assert.Equal(t, 1, f.count(t, "SELECT count(*) FROM outbox_messages"))
 }
+
+func TestStock_DeletionDuringReservation_blocksUntilRelease(t *testing.T) {
+	for _, bulk := range []bool{false, true} {
+		t.Run(map[bool]string{false: "single", true: "bulk"}[bulk], func(t *testing.T) {
+			// Arrange
+			ctx := context.Background()
+			f := stockServer(t)
+			ob, err := outbox.New(f.db, nil, data.ProvideOutboxConfig(), newTestLogger())
+			require.NoError(t, err)
+			store, err := data.NewData(f.db, ob)
+			require.NoError(t, err)
+			repo := data.NewProductRepo(store, newTestLogger())
+			a, b := stockProduct(t, 2), stockProduct(t, 2)
+			order := biz.StockOrder{OrderID: uuid.New(), Items: []biz.StockItem{{ProductID: a, Quantity: 1}, {ProductID: b, Quantity: 1}}}
+			require.Equal(t, "SUCCESS", f.deliver("order.created", uuid.NewString(), order))
+			remove := func() error {
+				if bulk {
+					_, err := repo.DeleteAll(ctx)
+					return err
+				}
+				return repo.Delete(ctx, a)
+			}
+			// Act
+			err = remove()
+			result := f.deliver("stock.release", uuid.NewString(), order)
+			// Assert
+			assert.ErrorIs(t, err, biz.ErrProductReserved)
+			require.Equal(t, "SUCCESS", result)
+			assert.Equal(t, 2, stockLeft(t, b))
+			assert.NoError(t, remove())
+		})
+	}
+}

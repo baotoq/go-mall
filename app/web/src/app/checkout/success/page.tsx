@@ -37,7 +37,9 @@ export default async function Page({
               <h1 className="text-3xl font-bold">
                 {order.status === "CANCELLED"
                   ? "Order cancelled"
-                  : "Order placed!"}
+                  : order.status === "PENDING"
+                    ? "Payment pending"
+                    : "Order placed!"}
               </h1>
               <p className="text-muted-foreground text-sm">Order #{order.id}</p>
             </div>

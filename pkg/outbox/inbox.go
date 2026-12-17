@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -24,7 +25,8 @@ type Message struct {
 type Handler func(ctx context.Context, msg Message) error
 
 // Subscribe wraps handler with inbox deduplication keyed on e.ID.
-// Returns a Dapr TopicEventHandler to register on a pub/sub subscription.
+// The handler must tolerate replay after a crash or a two-minute lease expiry.
+// Use SubscribeTx for effects that can commit with the inbox claim.
 func (c *Client) Subscribe(topic string, handler Handler) common.TopicEventHandler {
 	return func(ctx context.Context, e *common.TopicEvent) (retry bool, err error) {
 		messageID := e.ID
@@ -33,22 +35,21 @@ func (c *Client) Subscribe(topic string, handler Handler) common.TopicEventHandl
 			c.log.Warn(fmt.Sprintf("outbox inbox: received event without ID on topic %s; generated fallback %s", topic, messageID))
 		}
 
-		var processedAt sql.NullTime
-		var inserted bool
-		row := c.db.QueryRowContext(ctx, inboxClaimSQL, messageID, topic, c.cfg.ConsumerID)
-		if err := row.Scan(&processedAt, &inserted); err != nil {
+		var lease time.Time
+		err = c.db.QueryRowContext(ctx, leaseInboxSQL, messageID, topic, c.cfg.ConsumerID).Scan(&lease)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return true, err
 		}
-
 		c.inboxClaims.Add(1)
-		if !inserted {
-			if processedAt.Valid {
-				// True duplicate — already processed successfully.
-				c.dedupHits.Add(1)
-				return false, nil
+		if errors.Is(err, sql.ErrNoRows) {
+			var done bool
+			if err = c.db.QueryRowContext(ctx, inboxDoneSQL, messageID).Scan(&done); err != nil {
+				return true, err
 			}
-			// Mid-flight: another worker is processing or crashed; ask Dapr to redeliver.
-			return true, nil
+			if done {
+				c.dedupHits.Add(1)
+			}
+			return !done, nil
 		}
 
 		// Build the message payload.
@@ -79,7 +80,7 @@ func (c *Client) Subscribe(topic string, handler Handler) common.TopicEventHandl
 		if handlerErr := handler(ctx, msg); handlerErr != nil {
 			// Roll back the inbox claim using a fresh context — the handler ctx may be cancelled.
 			rollbackCtx, rollbackCancel := context.WithTimeout(context.Background(), 5*time.Second)
-			if _, dbErr := c.db.ExecContext(rollbackCtx, inboxRollbackSQL, messageID); dbErr != nil {
+			if _, dbErr := c.db.ExecContext(rollbackCtx, inboxRollbackSQL, messageID, lease); dbErr != nil {
 				c.log.Error(fmt.Sprintf("outbox inbox: rollback failed for %s: %v", messageID, dbErr))
 			}
 			rollbackCancel()
@@ -88,10 +89,12 @@ func (c *Client) Subscribe(topic string, handler Handler) common.TopicEventHandl
 
 		// Mark done using a fresh context so a cancelled request ctx doesn't orphan the row.
 		markCtx, markCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		if _, dbErr := c.db.ExecContext(markCtx, inboxMarkDoneSQL, messageID); dbErr != nil {
-			c.log.Error(fmt.Sprintf("outbox inbox: mark done failed for %s: %v", messageID, dbErr))
+		defer markCancel()
+		result, err := c.db.ExecContext(markCtx, finishLeaseSQL, messageID, lease)
+		if err != nil {
+			return true, err
 		}
-		markCancel()
-		return false, nil
+		n, err := result.RowsAffected()
+		return err != nil || n == 0, err
 	}
 }

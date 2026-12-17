@@ -7,7 +7,8 @@ export async function orderProxy(port, faultFile) {
     try {
       const method = request.method;
       const url = new URL(request.url, target);
-      const isCreate = method === "POST" && url.pathname === "/v1/orders";
+      const isCreate =
+        method === "POST" && url.pathname === "/v1/orders/checkout";
       const headers = {};
       for (const name of ["accept", "authorization", "content-type"]) {
         if (request.headers[name]) headers[name] = request.headers[name];

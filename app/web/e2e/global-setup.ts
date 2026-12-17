@@ -3,7 +3,14 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { expect, request as playwrightRequest } from "@playwright/test";
-import { account, api, keycloakURL, paymentURL, write } from "./api";
+import {
+  account,
+  api,
+  catalogOperator,
+  keycloakURL,
+  paymentURL,
+  write,
+} from "./api";
 import { cartURL, catalogURL, localURL, orderURL, webURL } from "./fixtures";
 
 async function captureAspireLogs() {
@@ -100,6 +107,9 @@ export default async function globalSetup() {
     }
     return captureAspireLogs;
   }
+  // Complete the imported operator's first login before the parallel HTTP
+  // and gRPC workers request independent tokens for that same account.
+  await catalogOperator();
   const response = await fetch(`${catalogURL}/v1/admin/seed`, {
     method: "POST",
     signal: AbortSignal.timeout(15_000),

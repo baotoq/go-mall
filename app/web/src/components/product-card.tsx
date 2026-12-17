@@ -3,6 +3,7 @@
 import { ShoppingCart } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { formatMinorAmount } from "@/lib/display-currency";
 import type { Product } from "@/lib/types";
 import { useCartStore } from "@/store/cart";
 
@@ -37,7 +38,7 @@ export function ProductCard({ product }: { product: Product }) {
         </p>
         <div className="flex items-center justify-between pt-1">
           <span className="font-bold text-lg">
-            ${(product.priceCents / 100).toFixed(2)}
+            {formatMinorAmount(product.priceCents, product.currency)}
           </span>
           <Button
             size="sm"
@@ -46,6 +47,7 @@ export function ProductCard({ product }: { product: Product }) {
                 id: product.id,
                 name: product.name,
                 priceCents: product.priceCents,
+                currency: product.currency,
                 imageUrl: product.imageUrl,
               })
             }

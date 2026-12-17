@@ -39,3 +39,10 @@ describe("ProductCard", () => {
     expect(useCartStore.getState().items[0].id).toBe("abc-123");
   });
 });
+
+it("shows and adds the original zero-decimal currency", () => {
+  render(<ProductCard product={{ ...product, currency: "JPY" }} />);
+  expect(screen.getByText("¥7,999")).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: /add/i }));
+  expect(useCartStore.getState().items[0].currency).toBe("JPY");
+});

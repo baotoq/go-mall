@@ -4,6 +4,7 @@ import { ArrowLeft, ShoppingBag, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { formatMinorAmount } from "@/lib/display-currency";
 import { cn } from "@/lib/utils";
 import { useCartStore } from "@/store/cart";
 
@@ -12,10 +13,17 @@ export function CartClient({ guest = false }: { guest?: boolean }) {
     useCartStore();
 
   const itemCount = items.reduce((acc, i) => acc + i.quantity, 0);
-  const subtotal = items.reduce(
-    (acc, i) => acc + (i.priceCents / 100) * i.quantity,
-    0,
-  );
+  const totals = new Map<string, number>();
+  for (const item of items) {
+    const currency = item.currency ?? "USD";
+    totals.set(
+      currency,
+      (totals.get(currency) ?? 0) + item.priceCents * item.quantity,
+    );
+  }
+  const subtotal = Array.from(totals, ([currency, amount]) =>
+    formatMinorAmount(amount, currency),
+  ).join(" + ");
 
   useEffect(() => {
     loadCart();
@@ -105,7 +113,8 @@ export function CartClient({ guest = false }: { guest?: boolean }) {
                   {item.name}
                 </Link>
                 <p className="text-sm text-muted-foreground">
-                  ${(item.priceCents / 100).toFixed(2)} each
+                  {formatMinorAmount(item.priceCents, item.currency ?? "USD")}{" "}
+                  each
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -128,7 +137,10 @@ export function CartClient({ guest = false }: { guest?: boolean }) {
                 </Button>
               </div>
               <p className="w-20 text-right font-bold shrink-0">
-                ${((item.priceCents / 100) * item.quantity).toFixed(2)}
+                {formatMinorAmount(
+                  item.priceCents * item.quantity,
+                  item.currency ?? "USD",
+                )}
               </p>
               <Button
                 variant="ghost"
@@ -150,7 +162,7 @@ export function CartClient({ guest = false }: { guest?: boolean }) {
             <span className="text-muted-foreground">
               Subtotal ({itemCount} items)
             </span>
-            <span>${subtotal.toFixed(2)}</span>
+            <span>{subtotal}</span>
           </div>
           <div className="flex justify-between text-sm">
             <span className="text-muted-foreground">Shipping</span>
@@ -158,7 +170,7 @@ export function CartClient({ guest = false }: { guest?: boolean }) {
           </div>
           <div className="border-t pt-4 flex justify-between font-bold text-lg">
             <span>Total</span>
-            <span>${subtotal.toFixed(2)}</span>
+            <span>{subtotal}</span>
           </div>
           {guest && (
             <p className="text-sm text-muted-foreground">

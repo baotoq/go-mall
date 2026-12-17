@@ -23,8 +23,9 @@ taken in ascending UUID order. An infrastructure failure rolls back the claim
 for redelivery. A business rejection is committed without any stock movements.
 
 Before applying the nonnegative stock check, reconcile existing negative
-inventory. Do not delete products with outstanding reservations: if a SKU has
-disappeared, releasing it retries rather than silently discarding inventory.
+inventory. Single and bulk deletion lock each product and return a conflict
+while any reservation remains active. The entire bulk delete rolls back on
+conflict. Deletion can proceed once all reservations for that SKU are released.
 Run `go test ./app/catalog/internal/biz ./app/catalog/internal/data` from the
 repository root. Data tests use an isolated PostgreSQL Testcontainer and submit
 CloudEvents through the Catalog HTTP subscriber with no live broker.

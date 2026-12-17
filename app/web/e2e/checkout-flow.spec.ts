@@ -2,10 +2,19 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { PROTOBUF_JSON } from "../src/lib/kratos";
 
-import { api, write } from "./api";
+import {
+  api,
+  body,
+  internalToken,
+  type Payment,
+  paymentURL,
+  write,
+} from "./api";
 import { cartURL, headphones, orderURL, signIn } from "./fixtures";
+import { poll } from "./saga-fixture";
 
 test.use({ trace: "off" });
+test.describe.configure({ timeout: 90_000 });
 
 test.describe("Checkout flow (signed-in)", () => {
   test("happy path: register → sign in → add to cart → checkout → success", {
@@ -30,7 +39,36 @@ test.describe("Checkout flow (signed-in)", () => {
     await expect(page).toHaveURL("/checkout");
 
     await page.getByRole("button", { name: /place order/i }).click();
-    await expect(page).toHaveURL(/\/checkout\/success\?id=/);
+    const owner = { sub: user.id, token };
+    const pending = async () =>
+      (
+        await body<{ payments?: Payment[] }>(
+          await api(request, `${paymentURL}/v1/payments`, {}, owner),
+        )
+      ).payments ?? [];
+    await expect.poll(pending, poll).toMatchObject([{ status: "PENDING" }]);
+    const [payment] = await pending();
+    await expect(page.getByText(/Waiting for stock and payment/)).toBeVisible();
+    await page.reload();
+    await expect(page.getByText(/Waiting for stock and payment/)).toBeVisible();
+    const before = await body<{ items: unknown[] }>(
+      await api(request, `${cartURL}/v1/carts/${sessionId}`, {}, owner),
+    );
+    expect(before.items).toHaveLength(1);
+    await expect(
+      await api(
+        request,
+        `${paymentURL}/v1/payments/${payment.id}/complete`,
+        {
+          ...write("POST", {}),
+          headers: { "X-Internal-Token": internalToken() },
+        },
+        owner,
+      ),
+    ).toBeOK();
+    await expect(page).toHaveURL(/\/checkout\/success\?id=/, {
+      timeout: 45000,
+    });
     await expect(
       page.getByRole("heading", { name: "Order placed!" }),
     ).toBeVisible();
@@ -42,6 +80,8 @@ test.describe("Checkout flow (signed-in)", () => {
     await expect(response).toBeOK();
     expect(await response.json()).toMatchObject({
       id: orderId,
+      status: expect.stringMatching(/^(PAID|SHIPPED|DELIVERED)$/),
+      paymentId: payment.id,
       userId: user.id,
       currency: "USD",
       totalCents: product.priceCents,

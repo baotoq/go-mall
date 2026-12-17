@@ -9,6 +9,7 @@ import { RecentlyViewed } from "@/components/recently-viewed";
 import { RelatedProducts } from "@/components/related-products";
 import { WishlistToggle } from "@/components/wishlist-toggle";
 import { getProduct, listCategories } from "@/lib/api";
+import { formatMinorAmount } from "@/lib/display-currency";
 import { relatedProducts } from "@/lib/recommendations";
 import { getReviews } from "@/lib/reviews";
 
@@ -70,7 +71,7 @@ export default async function ProductPage({
             </div>
 
             <p className="text-4xl font-bold">
-              ${(product.priceCents / 100).toFixed(2)}
+              {formatMinorAmount(product.priceCents, product.currency)}
             </p>
 
             {product.stock > 0 ? (

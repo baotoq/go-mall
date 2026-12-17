@@ -69,3 +69,38 @@ it("clears previous state and ignores stale responses after identity changes", a
   store().setShopper(null);
   expect(store().items).toEqual([{ ...product, quantity: 1 }]);
 });
+
+it("preserves product currency in guest storage and account requests", async () => {
+  const item = { ...product, currency: "JPY" };
+  store().setShopper(null);
+  store().addItem(item);
+  await store().loadCart();
+  expect(store().items[0].currency).toBe("JPY");
+  const send = vi.fn().mockResolvedValue(Response.json({ items: [] }));
+  vi.stubGlobal("fetch", send);
+  store().setShopper(shopper);
+  store().addItem(item);
+  expect(JSON.parse(send.mock.calls[0][1].body).currency).toBe("JPY");
+});
+
+it("keeps checkout loading until the newest cart request settles", async () => {
+  const first = Promise.withResolvers<Response>();
+  const second = Promise.withResolvers<Response>();
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise),
+  );
+  store().setShopper(shopper);
+  const older = store().loadCart();
+  const newer = store().loadCart();
+  first.resolve(Response.json({ items: [] }));
+  await older;
+  expect(store().isLoading).toBe(true);
+  second.resolve(Response.json({ items: [{ productId: "sku", quantity: 1 }] }));
+  await newer;
+  expect(store().isLoading).toBe(false);
+  expect(store().totalItems()).toBe(1);
+});
