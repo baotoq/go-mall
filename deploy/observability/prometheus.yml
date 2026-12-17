@@ -1,0 +1,34 @@
+global:
+  scrape_interval: 15s
+  scrape_timeout: 5s
+scrape_configs:
+  - job_name: gomall
+    sample_limit: 5000
+    static_configs:
+      - targets: ['127.0.0.1:20001']
+        labels: { service: catalog }
+      - targets: ['127.0.0.1:20002']
+        labels: { service: cart }
+      - targets: ['127.0.0.1:20003']
+        labels: { service: payment }
+      - targets: ['127.0.0.1:20004']
+        labels: { service: order }
+      - targets: ['127.0.0.1:20005']
+        labels: { service: identity }
+      - targets: ['127.0.0.1:20007']
+        labels: { service: shipping }
+      - targets: ['127.0.0.1:20008']
+        labels: { service: notification }
+      - targets: ['127.0.0.1:20013']
+        labels: { service: reviews }
+      - targets: ['127.0.0.1:20014']
+        labels: { service: wishlist }
+      - targets: ['127.0.0.1:20015']
+        labels: { service: recommendation }
+      - targets: ['127.0.0.1:20016']
+        labels: { service: returns }
+      # Optional Aspire services. These targets are down until enabled.
+      - targets: ['127.0.0.1:20017']
+        labels: { service: gateway }
+      - targets: ['127.0.0.1:20024']
+        labels: { service: reporting }

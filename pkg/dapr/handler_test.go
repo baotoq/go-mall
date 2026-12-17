@@ -9,6 +9,7 @@ import (
 
 	daprcommon "github.com/dapr/go-sdk/service/common"
 	"github.com/stretchr/testify/assert"
+	"go.opentelemetry.io/otel/trace"
 )
 
 func TestLoopbackOnly(t *testing.T) {
@@ -62,4 +63,37 @@ func TestTopicHandler_panicInHandler_returns500(t *testing.T) {
 
 	// Assert — Dapr interprets 500 as RETRY
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
+}
+
+func TestTopicHandler_InflightDuplicate_requestsRetryWithoutError(t *testing.T) {
+	t.Parallel()
+	// Arrange
+	h := func(context.Context, *daprcommon.TopicEvent) (bool, error) {
+		// The inbox already has a claim, but not a successful result yet.
+		return true, nil
+	}
+	req := httptest.NewRequest(http.MethodPost, "/dapr/events/test", strings.NewReader(`{"id":"e1","specversion":"1.0","data":{}}`))
+	w := httptest.NewRecorder()
+
+	// Act
+	TopicHandler(h)(w, req)
+
+	// Assert
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.JSONEq(t, `{"status":"RETRY"}`, w.Body.String())
+}
+
+func TestTopicHandler_CloudEventTrace_passesParentContext(t *testing.T) {
+	// Arrange
+	t.Parallel()
+	h := func(ctx context.Context, _ *daprcommon.TopicEvent) (bool, error) {
+		assert.Equal(t, "0af7651916cd43dd8448eb211c80319c", trace.SpanContextFromContext(ctx).TraceID().String())
+		return false, nil
+	}
+	req := httptest.NewRequest("POST", "/dapr/events/test", strings.NewReader(`{"id":"m1","traceparent":"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01","data":{}}`))
+	w := httptest.NewRecorder()
+	// Act
+	TopicHandler(h)(w, req)
+	// Assert
+	assert.JSONEq(t, `{"status":"SUCCESS"}`, w.Body.String())
 }

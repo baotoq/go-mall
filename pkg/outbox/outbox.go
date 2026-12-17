@@ -10,6 +10,7 @@ import (
 
 	dapr "github.com/dapr/go-sdk/client"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/propagation"
 )
 
 // publisher is a private interface for testability — satisfied by dapr.Client.
@@ -51,6 +52,9 @@ type Client struct {
 	started   atomic.Bool
 	stopOnce  sync.Once
 	startOnce sync.Once
+
+	inboxClaims atomic.Uint64
+	dedupHits   atomic.Uint64
 }
 
 // New creates a new Client. Call Migrate before Start.
@@ -120,6 +124,21 @@ func (c *Client) Publish(ctx context.Context, tx txExecer, topic string, payload
 	payloadBytes, err := json.Marshal(payload)
 	if err != nil {
 		return "", err
+	}
+	// Snapshot trace context at enqueue time, not on the relay goroutine.
+	// Dapr maps these metadata keys to the CloudEvent envelope.
+	carrier := propagation.MapCarrier{}
+	(propagation.TraceContext{}).Inject(ctx, carrier)
+	if len(carrier) > 0 {
+		// WithHeaders can be shared by the caller; do not mutate that map.
+		hdr := make(map[string]string, len(po.headers)+len(carrier))
+		for key, val := range po.headers {
+			hdr[key] = val
+		}
+		for key, val := range carrier {
+			hdr["cloudevent."+key] = val
+		}
+		po.headers = hdr
 	}
 	headersBytes, err := json.Marshal(po.headers)
 	if err != nil {

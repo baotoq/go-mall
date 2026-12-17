@@ -40,9 +40,11 @@ func (c *Client) Subscribe(topic string, handler Handler) common.TopicEventHandl
 			return true, err
 		}
 
+		c.inboxClaims.Add(1)
 		if !inserted {
 			if processedAt.Valid {
 				// True duplicate — already processed successfully.
+				c.dedupHits.Add(1)
 				return false, nil
 			}
 			// Mid-flight: another worker is processing or crashed; ask Dapr to redeliver.

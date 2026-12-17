@@ -10,6 +10,10 @@ import (
 	"runtime/debug"
 
 	daprcommon "github.com/dapr/go-sdk/service/common"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // Subscription is one entry in the /dapr/subscribe JSON response.
@@ -33,6 +37,7 @@ type cloudEvent struct {
 	Subject         string          `json:"subject"`
 	TraceID         string          `json:"traceid"`
 	TraceParent     string          `json:"traceparent"`
+	TraceState      string          `json:"tracestate"`
 }
 
 // maxCloudEventBytes caps the request body to prevent unbounded memory allocation.
@@ -87,17 +92,26 @@ func TopicHandler(h daprcommon.TopicEventHandler) http.HandlerFunc {
 			evt.RawData = decoded
 		}
 
-		retry, err := h(r.Context(), evt)
-		w.Header().Set("Content-Type", "application/json")
+		parent := ce.TraceParent
+		if parent == "" {
+			parent = ce.TraceID
+		} // older Dapr envelope spelling
+		ctx := (propagation.TraceContext{}).Extract(r.Context(), propagation.MapCarrier{"traceparent": parent, "tracestate": ce.TraceState})
+		ctx, span := otel.Tracer("gomall/dapr").Start(ctx, "dapr.consume", trace.WithSpanKind(trace.SpanKindConsumer))
+		defer span.End()
+		retry, err := h(ctx, evt)
 		if err != nil {
-			status := "DROP"
-			if retry {
-				status = "RETRY"
-			}
-			_ = json.NewEncoder(w).Encode(map[string]string{"status": status})
-			return
+			span.SetStatus(codes.Error, "event handling failed")
 		}
-		_ = json.NewEncoder(w).Encode(map[string]string{"status": "SUCCESS"})
+		w.Header().Set("Content-Type", "application/json")
+		status := "SUCCESS"
+		if retry {
+			// An in-flight inbox claim requests redelivery without an error.
+			status = "RETRY"
+		} else if err != nil {
+			status = "DROP"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": status})
 	}
 }
 

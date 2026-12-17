@@ -30,8 +30,13 @@ import (
 // NewLogger returns the structured service logger with request trace attributes.
 func NewLogger(id, name, version string) *slog.Logger {
 	return klog.NewLogger(
-		slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{AddSource: true}),
-		klog.WithExtractor(tracing.TraceAttrs),
+		slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{AddSource: true}),
+		klog.WithExtractor(func(ctx context.Context) []slog.Attr {
+			if tracing.TraceID(ctx) == "" {
+				return nil
+			}
+			return tracing.TraceAttrs(ctx)
+		}),
 	).With("service.id", id, "service.name", name, "service.version", version)
 }
 
