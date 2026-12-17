@@ -3,10 +3,78 @@
 import { z } from "zod";
 import { auth } from "@/auth";
 import { getCart } from "@/lib/api";
+import {
+  type DisplayPreference,
+  displayCurrencies,
+  localePattern,
+} from "@/lib/display-currency";
 import { PROTOBUF_JSON } from "@/lib/kratos";
 import { orderReceiptSchema, orderURL } from "@/lib/orders";
 
-export async function placeOrder(cartSessionId: string) {
+const cents = z.coerce.number().int().nonnegative();
+const couponPattern = /^[A-Z0-9][A-Z0-9_-]{2,31}$/;
+const tokenPattern = /^[a-f0-9]{64}$/;
+const fxQuoteSchema = z
+  .object({
+    fx_display_currency: z.enum(displayCurrencies),
+    fx_display_minor_units: z.string().regex(/^\d{1,19}$/),
+    fx_display_fraction_digits: z.coerce.number().int().min(0).max(3),
+    fx_expires_at: z.iso.datetime({ offset: true }),
+    fx_quote_token: z.string().regex(tokenPattern),
+  })
+  .transform((q) => ({
+    currency: q.fx_display_currency,
+    amount: q.fx_display_minor_units,
+    fractionDigits: q.fx_display_fraction_digits,
+    expiresAt: q.fx_expires_at,
+    quoteToken: q.fx_quote_token,
+  }));
+const quoteSchema = z
+  .object({
+    currency: z.string().regex(/^[A-Z]{3}$/),
+    subtotal_cents: cents,
+    tax_cents: cents,
+    discount_cents: cents.default(0),
+    coupon_code: z.string().default(""),
+    coupon_quote_token: z.string().default(""),
+    shipping_cents: cents,
+    total_cents: cents,
+    fx_display_currency: z.unknown().optional(),
+    fx_display_minor_units: z.unknown().optional(),
+    fx_display_fraction_digits: z.unknown().optional(),
+    fx_expires_at: z.unknown().optional(),
+    fx_quote_token: z.unknown().optional(),
+  })
+  .refine(
+    (q) =>
+      q.discount_cents <= q.subtotal_cents &&
+      q.total_cents ===
+        q.subtotal_cents - q.discount_cents + q.tax_cents + q.shipping_cents &&
+      (q.discount_cents > 0
+        ? couponPattern.test(q.coupon_code) &&
+          tokenPattern.test(q.coupon_quote_token)
+        : q.coupon_code === "" && q.coupon_quote_token === ""),
+  )
+  .transform((q) => ({
+    ...(q.fx_display_currency ? { fx: fxQuoteSchema.safeParse(q).data } : {}),
+    currency: q.currency,
+    subtotalCents: q.subtotal_cents,
+    taxCents: q.tax_cents,
+    discountCents: q.discount_cents,
+    couponCode: q.coupon_code,
+    couponQuoteToken: q.coupon_quote_token,
+    shippingCents: q.shipping_cents,
+    totalCents: q.total_cents,
+  }));
+
+export type PriceQuote = z.infer<typeof quoteSchema>;
+
+export async function placeOrder(
+  cartSessionId: string,
+  expectedTotalCents?: number,
+  coupon?: { code: string; quoteToken?: string },
+  display?: DisplayPreference & { quoteToken?: string },
+) {
   const session = await auth();
   const userId = session?.user?.id;
   const token = session?.access_token;
@@ -17,6 +85,30 @@ export async function placeOrder(cartSessionId: string) {
   if (!z.uuid().safeParse(cartSessionId).success) {
     return { error: "Your cart is empty." };
   }
+  const code = z
+    .string()
+    .trim()
+    .toUpperCase()
+    .safeParse(coupon?.code ?? "");
+  if (!code.success || (code.data !== "" && !couponPattern.test(code.data))) {
+    return { error: "Enter a valid coupon code." };
+  }
+  if (
+    coupon?.quoteToken &&
+    !z.string().regex(tokenPattern).safeParse(coupon.quoteToken).success
+  ) {
+    return { error: "Review the coupon total before placing your order." };
+  }
+  const displayRequest = z
+    .object({
+      currency: z.union([z.literal(""), z.enum(displayCurrencies)]).optional(),
+      locale: z.string().regex(localePattern).optional(),
+      quoteToken: z.string().regex(tokenPattern).optional(),
+    })
+    .safeParse(display ?? {});
+  if (!displayRequest.success) {
+    return { error: "Select a supported display currency and locale." };
+  }
   const cart = await getCart(cartSessionId, token);
   if (!cart?.items.length) {
     return { error: "Your cart is empty or temporarily unavailable." };
@@ -25,6 +117,16 @@ export async function placeOrder(cartSessionId: string) {
   const currency = cart.items[0].currency;
   if (cart.items.some((item) => item.currency !== currency)) {
     return { error: "All items in your cart must use the same currency." };
+  }
+
+  if (
+    displayRequest.data.currency &&
+    displayRequest.data.currency === currency
+  ) {
+    return {
+      error:
+        "This cart is already in that currency. Select Order currency to continue.",
+    };
   }
 
   try {
@@ -39,6 +141,12 @@ export async function placeOrder(cartSessionId: string) {
         user_id: userId,
         session_id: cartSessionId,
         currency,
+        expected_total_cents: expectedTotalCents,
+        coupon_code: code.data || undefined,
+        coupon_quote_token: coupon?.quoteToken,
+        display_currency: displayRequest.data.currency || undefined,
+        display_locale: displayRequest.data.locale,
+        fx_quote_token: displayRequest.data.quoteToken,
         items: cart.items.map((item) => ({
           product_id: item.productId,
           name: item.name,
@@ -49,10 +157,89 @@ export async function placeOrder(cartSessionId: string) {
       }),
       signal: AbortSignal.timeout(5_000),
     });
+    const requestedDisplay =
+      displayRequest.data.currency !== currency
+        ? displayRequest.data.currency || undefined
+        : undefined;
     if (response.ok) {
       const order = orderReceiptSchema.safeParse(await response.json());
-      if (order.success && order.data.userId === userId) {
+      if (
+        order.success &&
+        order.data.userId === userId &&
+        order.data.fxQuote?.displayCurrency === requestedDisplay
+      ) {
         return { orderId: order.data.id };
+      }
+    } else if (response.status === 409 || response.status === 503) {
+      // Only these explicit rejections are known to precede persistence.
+      // Unknown gateway errors still leave the outcome ambiguous.
+      const failure = z
+        .object({ reason: z.string(), metadata: z.unknown().optional() })
+        .safeParse(await response.json());
+      if (failure.success) {
+        if (
+          response.status === 409 &&
+          failure.data.reason === "PRICE_CONFIRMATION_REQUIRED"
+        ) {
+          const quote = quoteSchema.safeParse(failure.data.metadata);
+          if (
+            quote.success &&
+            quote.data.currency === currency &&
+            quote.data.couponCode === code.data &&
+            quote.data.fx?.currency === requestedDisplay
+          )
+            return { quote: quote.data };
+          return {
+            error: "We couldn't verify the order total. Review your cart.",
+          };
+        }
+        if (
+          response.status === 409 &&
+          failure.data.reason === "FX_UNAVAILABLE"
+        ) {
+          return {
+            error:
+              "That display rate is unavailable or expired. Select another currency or use the order currency.",
+          };
+        }
+        if (
+          response.status === 409 &&
+          failure.data.reason === "COUPON_UNAVAILABLE"
+        ) {
+          return {
+            error:
+              "That coupon is no longer available for this cart. Use another code or remove it and review your total.",
+          };
+        }
+        if (
+          response.status === 503 &&
+          failure.data.reason === "PROMOTIONS_UNAVAILABLE"
+        ) {
+          return {
+            error: "We couldn't check the coupon. Try again in a moment.",
+          };
+        }
+        if (
+          response.status === 409 &&
+          failure.data.reason === "PRICE_MISMATCH"
+        ) {
+          return {
+            error:
+              "A price changed. Remove and re-add the item before checking out.",
+          };
+        }
+        if (
+          response.status === 409 &&
+          failure.data.reason === "PRODUCT_UNAVAILABLE"
+        ) {
+          return { error: "An item is no longer available. Review your cart." };
+        }
+        if (
+          response.status === 503 &&
+          failure.data.reason === "CATALOG_UNAVAILABLE"
+        ) {
+          return { error: "We couldn't check prices. Try again in a moment." };
+        }
       }
     }
   } catch {

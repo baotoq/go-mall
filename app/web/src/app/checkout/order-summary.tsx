@@ -1,11 +1,19 @@
 import { Separator } from "@/components/ui/separator";
+import { formatMinorAmount } from "@/lib/display-currency";
 import type { CartItem } from "@/store/cart";
 
+import type { PriceQuote } from "./actions";
+
 interface OrderSummaryProps {
+  quote?: PriceQuote;
+  locale?: string;
   items: CartItem[];
 }
 
-export function OrderSummary({ items }: OrderSummaryProps) {
+export function OrderSummary({ items, quote, locale }: OrderSummaryProps) {
+  const currency = quote?.currency ?? items[0]?.currency ?? "USD";
+  const format = (amount: number) =>
+    formatMinorAmount(amount, currency, locale);
   const subtotalCents = items.reduce(
     (acc, item) => acc + item.priceCents * item.quantity,
     0,
@@ -24,16 +32,50 @@ export function OrderSummary({ items }: OrderSummaryProps) {
               )}
             </span>
             <span className="shrink-0 font-medium">
-              ${((item.priceCents / 100) * item.quantity).toFixed(2)}
+              {format(item.priceCents * item.quantity)}
             </span>
           </div>
         ))}
       </div>
       <Separator />
+      {quote && (
+        <dl className="space-y-2 text-sm">
+          <div className="flex justify-between">
+            <dt>Subtotal</dt>
+            <dd>{format(quote.subtotalCents)}</dd>
+          </div>
+          {quote.discountCents > 0 && (
+            <div className="flex justify-between">
+              <dt>Coupon ({quote.couponCode})</dt>
+              <dd>{format(-quote.discountCents)}</dd>
+            </div>
+          )}
+          <div className="flex justify-between">
+            <dt>Tax</dt>
+            <dd>{format(quote.taxCents)}</dd>
+          </div>
+          <div className="flex justify-between">
+            <dt>Shipping</dt>
+            <dd>{format(quote.shippingCents)}</dd>
+          </div>
+        </dl>
+      )}
       <div className="flex justify-between font-bold text-base">
         <span>Total</span>
-        <span>${(subtotalCents / 100).toFixed(2)}</span>
+        <span>{format(quote?.totalCents ?? subtotalCents)}</span>
       </div>
+      {quote?.fx && (
+        <p className="text-sm text-muted-foreground">
+          Estimated display total:{" "}
+          {formatMinorAmount(
+            quote.fx.amount,
+            quote.fx.currency,
+            locale,
+            quote.fx.fractionDigits,
+          )}
+          . Your order stays in {currency}.
+        </p>
+      )}
     </div>
   );
 }
