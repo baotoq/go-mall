@@ -91,6 +91,8 @@ test.describe("Checkout flow (signed-in)", () => {
       localStorage.getItem("cart_session_id"),
     );
     const cart = `${cartURL}/v1/carts/${sessionId}`;
+    const response = await page.request.get("/api/auth/session");
+    const { user, access_token: token } = await response.json();
     for (const currency of ["USD", "EUR"]) {
       await expect(
         await api(
@@ -103,6 +105,7 @@ test.describe("Checkout flow (signed-in)", () => {
             currency,
             quantity: 1,
           }),
+          { sub: user.id, token },
         ),
       ).toBeOK();
     }

@@ -9,7 +9,7 @@ import {
   type Page,
   test,
 } from "@playwright/test";
-import { account } from "./api";
+import { account, paymentURL } from "./api";
 import { catalogURL, headphones, localURL, orderURL, signIn } from "./fixtures";
 import { poll, start } from "./saga-fixture";
 
@@ -36,12 +36,12 @@ async function ownedApphost() {
   return path;
 }
 
-async function findPostgres() {
+async function findContainer(resource: "postgres" | "redis") {
   const { stdout } = await run(
     aspire,
     [
       "describe",
-      "postgres",
+      resource,
       "--apphost",
       await ownedApphost(),
       "--format",
@@ -51,15 +51,15 @@ async function findPostgres() {
   );
   const { resources } = JSON.parse(stdout);
   const container = resources[0]?.properties?.["container.id"];
-  if (!container || typeof container !== "string")
-    throw new Error("Aspire did not return the PostgreSQL container identity");
+  if (typeof container !== "string" || !/^[0-9a-f]{12,64}$/i.test(container))
+    throw new Error(`Aspire did not return the ${resource} container identity`);
   return container;
 }
 
 let postgres: Promise<string> | undefined;
 
 async function sql(statement: string) {
-  postgres ??= findPostgres();
+  postgres ??= findContainer("postgres");
   const container = await postgres;
   const result = await run(
     "docker",
@@ -81,6 +81,16 @@ function uuid(value: string) {
   if (!/^[0-9a-f-]{36}$/i.test(value))
     throw new Error("Expected a fixture UUID");
   return value;
+}
+
+async function dedupHits() {
+  const response = await fetch(`${paymentURL}/metrics`, {
+    signal: AbortSignal.timeout(5_000),
+  });
+  expect(response.status).toBe(200);
+  const match = /^inbox_dedup_hits_total (\d+)$/m.exec(await response.text());
+  if (!match) throw new Error("Payment did not expose its inbox hit counter");
+  return Number(match[1]);
 }
 
 async function publish(topic: string, id: string, data: object) {
@@ -125,26 +135,24 @@ test("order workflow resumes after restart and duplicate Dapr messages keep one 
   const owner = await account(request);
   const saga = await start(request, owner);
   const paymentId = await saga.pending();
-  const replayId = randomUUID();
-  const event = {
+  // Use the producer's exact outbox ID, not a new replay ID: a match in
+  // the Payment inbox proves the relay preserved cloudevent.id end to end.
+  const replayId = `${uuid(saga.checkoutId)}:pay-req:1`;
+  const processed = `SELECT o.payload FROM outbox_messages o
+    JOIN inbox_states i ON i.message_id = o.id AND i.topic = o.topic
+    WHERE o.id = '${replayId}' AND o.topic = 'payment.requested'
+      AND o.processed_at IS NOT NULL AND o.last_error IS NULL
+      AND i.processed_at IS NOT NULL`;
+  await expect.poll(() => sql(processed), poll).not.toBe("");
+  const event = JSON.parse(await sql(processed));
+  expect(event).toMatchObject({
     workflow_instance_id: saga.checkoutId,
     order_id: saga.orderId,
-    user_id: owner.sub,
-    amount: 2500,
-    currency: "USD",
     attempt: 1,
-  };
+  });
+  const hits = await dedupHits();
   await publish("payment.requested", replayId, event);
-  await publish("payment.requested", replayId, event);
-  await expect
-    .poll(
-      () =>
-        sql(
-          `SELECT count(*) FROM inbox_states WHERE message_id = '${uuid(replayId)}' AND processed_at IS NOT NULL`,
-        ),
-      poll,
-    )
-    .toBe("1");
+  await expect.poll(dedupHits, poll).toBeGreaterThan(hits);
   expect(await saga.list()).toMatchObject([{ id: paymentId }]);
 
   await run(
@@ -176,7 +184,59 @@ test("order workflow resumes after restart and duplicate Dapr messages keep one 
   await expect
     .poll(saga.readStatus, poll)
     .toMatchObject({ state: "COMPLETED", paymentId });
-  expect(await saga.readOrder()).toMatchObject({ status: "PAID", paymentId });
+  // Fulfillment may already have advanced the paid order. The payment ID must not change.
+  expect(await saga.readOrder()).toMatchObject({
+    status: expect.stringMatching(/^(PAID|SHIPPED|DELIVERED)$/),
+    paymentId,
+  });
+  expect(await saga.list()).toHaveLength(1);
+});
+
+test("payment commits during a Redis outage and its outbox drains on recovery", async ({
+  request,
+}) => {
+  // Only the Redis container belonging to this disposable recovery stack.
+  const redis = await findContainer("redis");
+  const saga = await start(request, await account(request));
+  const paymentId = uuid(await saga.pending());
+  const event = `SELECT count(*) FROM outbox_messages
+    WHERE topic = 'payment.completed' AND payload::jsonb->>'payment_id' = '${paymentId}'`;
+
+  await run("docker", ["pause", redis], { timeout: 10_000 });
+  try {
+    await saga.drive(paymentId, "complete");
+    expect(await saga.list()).toMatchObject([
+      { id: paymentId, status: "COMPLETED" },
+    ]);
+    // Require a failed publish; a row merely waiting for its first poll
+    // would not exercise retry or prove the broker was unavailable.
+    await expect
+      .poll(
+        () =>
+          sql(
+            `${event} AND processed_at IS NULL AND retry_count > 0 AND last_error IS NOT NULL`,
+          ),
+        { ...poll, timeout: 25_000 },
+      )
+      .toBe("1");
+  } finally {
+    await run("docker", ["unpause", redis], { timeout: 10_000 });
+  }
+
+  await expect
+    .poll(
+      () => sql(`${event} AND processed_at IS NOT NULL AND last_error IS NULL`),
+      poll,
+    )
+    .toBe("1");
+  await expect.poll(saga.readStatus, poll).toMatchObject({
+    state: "COMPLETED",
+    paymentId,
+  });
+  expect(await saga.readOrder()).toMatchObject({
+    status: expect.stringMatching(/^(PAID|SHIPPED|DELIVERED)$/),
+    paymentId,
+  });
   expect(await saga.list()).toHaveLength(1);
 });
 
@@ -219,7 +279,10 @@ test("purges aged workflow history and retains a late payment result in the DLQ"
       poll,
     )
     .toBe("1");
-  expect(await saga.readOrder()).toMatchObject({ status: "PAID", paymentId });
+  expect(await saga.readOrder()).toMatchObject({
+    status: expect.stringMatching(/^(PAID|SHIPPED|DELIVERED)$/),
+    paymentId,
+  });
 });
 
 test("a post-pivot order write failure leaves the paid payment intact", async ({

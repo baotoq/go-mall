@@ -50,6 +50,7 @@ async function captureAspireLogs() {
 }
 
 export default async function globalSetup() {
+  if (process.env.GOMALL_E2E_USE_RUNNING_STACK === "1") return;
   const endpoints = [cartURL, catalogURL, orderURL, paymentURL].map(
     (url) => `${url}/healthz`,
   );

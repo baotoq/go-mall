@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { account, api, body, write } from "./api";
+import { account, api, body, catalogOperator, write } from "./api";
 import { catalogURL } from "./fixtures";
 
 type Record = { id: string; name: string };
@@ -10,12 +10,16 @@ const categories = `${catalogURL}/v1/categories`;
 test("catalog product and category CRUD, filtering and pagination", {
   tag: "@smoke",
 }, async ({ request }) => {
-  const owner = await account(request);
+  const buyer = await account(request);
+  const owner = await catalogOperator();
   const slug = `e2e-${randomUUID()}`;
   const category = { name: slug, slug, description: "Catalog fixture" };
   expect(
     (await api(request, categories, write("POST", category))).status(),
   ).toBe(401);
+  expect(
+    (await api(request, categories, write("POST", category), buyer)).status(),
+  ).toBe(403);
   expect(
     (await api(request, categories, write("POST", {}), owner)).status(),
   ).toBe(400);

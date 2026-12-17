@@ -17,6 +17,12 @@ if (
   );
 }
 
+const running = process.env.GOMALL_E2E_USE_RUNNING_STACK === "1";
+if (!running) {
+  process.env.GOMALL_E2E_CATALOG_OPERATOR_PASSWORD ??=
+    randomBytes(32).toString("base64url");
+}
+
 process.env.GOMALL_E2E_CONTROL_FILE ??= join(
   tmpdir(),
   `gomall-e2e-${randomBytes(12).toString("hex")}.apphost`,
@@ -42,12 +48,13 @@ export default defineConfig({
   use: {
     baseURL: webURL,
   },
-  projects:
-    profile === "default"
+  projects: running
+    ? [{ name: "running-stack", testMatch: /running-stack\.spec\.ts$/ }]
+    : profile === "default"
       ? [
           {
             name: "chromium",
-            testIgnore: /(?:-api|grpc|saga|recovery)\.spec\.ts$/,
+            testIgnore: /(?:-api|grpc|saga|recovery|running-stack)\.spec\.ts$/,
             use: { ...devices["Desktop Chrome"], trace: "retain-on-failure" },
           },
           { name: "api", testMatch: /(?:-api|grpc)\.spec\.ts$/ },

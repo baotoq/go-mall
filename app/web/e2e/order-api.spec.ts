@@ -1,6 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
-import { account, api, body, type Order, orderInput, write } from "./api";
+import {
+  account,
+  api,
+  body,
+  catalogOrderInput,
+  type Order,
+  orderInput,
+  write,
+} from "./api";
 import { orderURL } from "./fixtures";
 
 const orders = `${orderURL}/v1/orders`;
@@ -9,7 +17,7 @@ test("manual order status, filters, totals and cancellation", async ({
   request,
 }) => {
   const owner = await account(request);
-  const input = orderInput(owner.sub);
+  const input = await catalogOrderInput(request, owner);
   const orderAPI: typeof api = (request, url, options) =>
     api(request, url, options, owner);
   expect(
@@ -17,6 +25,16 @@ test("manual order status, filters, totals and cancellation", async ({
       await orderAPI(request, orders, write("POST", { ...input, items: [] }))
     ).status(),
   ).toBe(400);
+  const stale = await orderAPI(
+    request,
+    orders,
+    write("POST", {
+      ...input,
+      items: [{ ...input.items[0], priceCents: "1251" }],
+    }),
+  );
+  expect(stale.status()).toBe(409);
+  expect(await stale.json()).toMatchObject({ reason: "PRICE_MISMATCH" });
   const create = () =>
     orderAPI(request, orders, write("POST", input)).then(body<Order>);
   const order = await create();
@@ -51,25 +69,16 @@ test("manual order status, filters, totals and cancellation", async ({
       await orderAPI(request, `${url}/status`, write("POST", { status: 99 }))
     ).status(),
   ).toBe(400);
-  expect(
-    await body(
-      await orderAPI(
-        request,
-        `${url}/status`,
-        write("POST", { status: "PAID" }),
-      ),
-    ),
-  ).toMatchObject({ status: "PAID" });
-  expect(
-    (await orderAPI(request, `${url}/cancel`, write("POST", {}))).ok(),
-  ).toBe(false);
-  for (const status of ["SHIPPED", "DELIVERED"]) {
+  for (const status of ["PAID", "SHIPPED", "DELIVERED"]) {
     expect(
-      await body(
-        await orderAPI(request, `${url}/status`, write("POST", { status })),
-      ),
-    ).toMatchObject({ status });
+      (
+        await orderAPI(request, `${url}/status`, write("POST", { status }))
+      ).status(),
+    ).toBe(403);
   }
+  expect(await body(await orderAPI(request, url))).toMatchObject({
+    status: "PENDING",
+  });
   const list = (page: number) =>
     orderAPI(request, orders, {
       params: {
@@ -113,7 +122,10 @@ test("Order HTTP confines reads and mutations to the authenticated owner", {
     account(request),
     account(request),
   ]);
-  const input = orderInput(other.sub);
+  const input = {
+    ...(await catalogOrderInput(request, owner)),
+    userId: other.sub,
+  };
   expect((await api(request, orders, write("POST", input))).status()).toBe(401);
   const order = await body<Order>(
     await api(request, orders, write("POST", input), owner),

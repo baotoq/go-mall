@@ -28,6 +28,9 @@ func TestGRPC(t *testing.T) {
 	token, sub := os.Getenv("GOMALL_E2E_GRPC_TOKEN"), os.Getenv("GOMALL_E2E_GRPC_SUB")
 	require.NotEmpty(t, token, "run via the Playwright gRPC spec")
 	require.NotEmpty(t, sub)
+	catalogToken := os.Getenv("GOMALL_E2E_CATALOG_TOKEN")
+	require.NotEmpty(t, catalogToken)
+
 	for _, tc := range []struct {
 		name string
 		port int
@@ -39,13 +42,16 @@ func TestGRPC(t *testing.T) {
 			input := &catalog.CreateCategoryRequest{Name: id, Slug: id}
 			_, err := client.CreateCategory(ctx, input)
 			require.Equal(t, codes.Unauthenticated, status.Code(err))
-			auth := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
+			shopper := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
+			_, err = client.CreateCategory(shopper, input)
+			require.Equal(t, codes.PermissionDenied, status.Code(err))
+			auth := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+catalogToken)
 			created, err := client.CreateCategory(auth, input)
 			require.NoError(t, err)
 			t.Cleanup(func() {
 				cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer cancel()
-				_, err := client.DeleteCategory(metadata.AppendToOutgoingContext(cleanup, "authorization", "Bearer "+token), &catalog.DeleteCategoryRequest{Id: created.Id})
+				_, err := client.DeleteCategory(metadata.AppendToOutgoingContext(cleanup, "authorization", "Bearer "+catalogToken), &catalog.DeleteCategoryRequest{Id: created.Id})
 				require.NoError(t, err)
 			})
 			got, err := client.GetCategory(ctx, &catalog.GetCategoryRequest{Id: created.Id})
@@ -55,9 +61,13 @@ func TestGRPC(t *testing.T) {
 		{"cart", 9002, func(t *testing.T, ctx context.Context, conn *grpc.ClientConn) {
 			client := cart.NewCartServiceClient(conn)
 			session := uuid.NewString()
-			_, err := client.AddItem(ctx, &cart.AddItemRequest{SessionId: session, ProductId: uuid.NewString(), Name: "Fixture", PriceCents: 1250, Currency: "USD", Quantity: 2})
+			input := &cart.AddItemRequest{SessionId: session, ProductId: uuid.NewString(), Name: "Fixture", PriceCents: 1250, Currency: "USD", Quantity: 2}
+			_, err := client.AddItem(ctx, input)
+			require.Equal(t, codes.Unauthenticated, status.Code(err))
+			auth := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
+			_, err = client.AddItem(auth, input)
 			require.NoError(t, err)
-			got, err := client.GetCart(ctx, &cart.GetCartRequest{SessionId: session})
+			got, err := client.GetCart(auth, &cart.GetCartRequest{SessionId: session})
 			require.NoError(t, err)
 			require.EqualValues(t, 2500, got.TotalCents)
 			require.Len(t, got.Items, 1)
@@ -70,7 +80,15 @@ func TestGRPC(t *testing.T) {
 			auth := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
 			_, err = client.CreateOrder(auth, input)
 			require.Equal(t, codes.InvalidArgument, status.Code(err))
-			input.Items = []*order.CreateOrderItem{{ProductId: uuid.NewString(), Name: "Fixture", PriceCents: 1250, Quantity: 2}}
+			offset, _ := strconv.Atoi(os.Getenv("GOMALL_E2E_PORT_OFFSET"))
+			catalogConn, err := grpc.NewClient(fmt.Sprintf("localhost:%d", 9001+offset), grpc.WithTransportCredentials(insecure.NewCredentials()))
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, catalogConn.Close()) })
+			product, err := catalog.NewCatalogServiceClient(catalogConn).CreateProduct(metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+catalogToken), &catalog.CreateProductRequest{
+				Name: "Fixture", Slug: uuid.NewString(), PriceCents: 1250, Currency: "USD", Stock: 12,
+			})
+			require.NoError(t, err)
+			input.Items = []*order.CreateOrderItem{{ProductId: product.Id, Name: product.Name, PriceCents: product.PriceCents, Quantity: 2}}
 			created, err := client.CreateOrder(auth, input)
 			require.NoError(t, err)
 			got, err := client.GetOrder(auth, &order.GetOrderRequest{Id: created.Id})

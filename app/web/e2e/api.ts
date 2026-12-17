@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { type APIRequestContext, expect } from "@playwright/test";
 import { PROTOBUF_JSON } from "../src/lib/kratos";
-import { localURL, webURL } from "./fixtures";
+import { catalogURL, localURL, webURL } from "./fixtures";
 
 export const paymentURL = process.env.GOMALL_E2E_PAYMENT_URL ?? localURL(8003);
 export const keycloakURL =
@@ -57,6 +57,25 @@ export async function account(request: APIRequestContext): Promise<Account> {
   });
   expect(register.status(), "register fixture account").toBe(200);
 
+  return login(email, password);
+}
+
+export async function catalogOperator(): Promise<Account> {
+  const host = new URL(keycloakURL);
+  const password = process.env.GOMALL_E2E_CATALOG_OPERATOR_PASSWORD;
+  if (
+    process.env.GOMALL_E2E_USE_RUNNING_STACK === "1" ||
+    !password ||
+    !["localhost", "127.0.0.1", "[::1]"].includes(host.hostname)
+  ) {
+    throw new Error(
+      "A Playwright-owned local Catalog fixture stack is required",
+    );
+  }
+  return login("catalog-e2e@example.invalid", password);
+}
+
+async function login(email: string, password: string): Promise<Account> {
   // Use fetch outside the browser context to keep the token exchange out of traces.
   const response = await fetch(
     `${keycloakURL}/realms/gomall/protocol/openid-connect/token`,
@@ -111,6 +130,32 @@ export function orderInput(userId: string = randomUUID()) {
       },
     ],
   };
+}
+
+// Keep the SKU alive for asynchronous reservation and release events. The
+// isolated E2E stack owns the database and tears it down with the test run.
+export async function catalogOrderInput(
+  request: APIRequestContext,
+  owner: Account,
+  stock = 12,
+) {
+  const input = orderInput(owner.sub);
+  const { name, priceCents } = input.items[0];
+  const product = await body<{ id: string }>(
+    await api(
+      request,
+      `${catalogURL}/v1/products`,
+      write("POST", {
+        name,
+        slug: `order-${randomUUID()}`,
+        currency: input.currency,
+        priceCents,
+        stock,
+      }),
+      await catalogOperator(),
+    ),
+  );
+  return { ...input, items: [{ ...input.items[0], productId: product.id }] };
 }
 
 export type Order = {

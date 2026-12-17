@@ -87,3 +87,21 @@ test.describe("Cart page", () => {
     await expect(page.getByText("Your cart is empty")).toBeVisible();
   });
 });
+
+test("guests can edit a tab-local cart but need an account cart for checkout", async ({
+  page,
+  request,
+}) => {
+  const product = await headphones(request);
+  await page.goto(`/products/${product.id}`);
+  await page.getByRole("button", { name: /add to cart/i }).click();
+  await page.getByRole("link", { name: /cart/i }).click();
+  await expect(page).toHaveURL("/guest-cart");
+  await page.getByRole("button", { name: "+", exact: true }).click();
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Guest cart (2 items)" }),
+  ).toBeVisible();
+  await expect(page.getByText(/this cart stays in this tab/i)).toBeVisible();
+  await expect(page.locator('a[href^="/signin?callbackUrl="]')).toBeVisible();
+});

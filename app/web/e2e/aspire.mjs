@@ -21,6 +21,7 @@ const original = join(deploy, "aspire");
 const temporary = await mkdtemp(join(deploy, ".e2e-"));
 const offset = Number(process.env.GOMALL_E2E_PORT_OFFSET ?? 0);
 const apphost = join(temporary, "apphost.go");
+const realmFile = join(temporary, "realm.json");
 
 let proxy;
 try {
@@ -40,8 +41,25 @@ try {
   for (const [key, value] of Object.entries(http.environmentVariables)) {
     http.environmentVariables[key] = shift(value);
   }
+  const password = process.env.GOMALL_E2E_CATALOG_OPERATOR_PASSWORD;
+  if (!password || password.length < 32)
+    throw new Error("Missing ephemeral E2E operator credential");
+  const realm = JSON.parse(
+    await readFile(join(deploy, "keycloak", "realm-export.json"), "utf8"),
+  );
+  realm.users.push({
+    username: "catalog-e2e@example.invalid",
+    email: "catalog-e2e@example.invalid",
+    enabled: true,
+    emailVerified: true,
+    realmRoles: ["gomall-admin", "catalog-admin"],
+    credentials: [{ type: "password", value: password, temporary: false }],
+  });
   await Promise.all([
     copyFile(join(original, "apphost.go"), apphost),
+    // The containing mkdtemp directory is private. Keycloak runs as a
+    // different UID and must be able to read its read-only bind mount.
+    writeFile(realmFile, JSON.stringify(realm), { mode: 0o644 }),
     copyFile(join(original, "go.mod"), join(temporary, "go.mod")),
     symlink(join(original, "dapr"), join(temporary, "dapr"), "dir"),
     writeFile(join(temporary, "aspire.config.json"), JSON.stringify(config)),
@@ -60,7 +78,13 @@ try {
       stdio: "inherit",
       env: {
         ...process.env,
+        ASPIRE_CLI_TELEMETRY_OPTOUT: "true",
+        ASPIRE_DASHBOARD_TELEMETRY_OPTOUT: "true",
+        DOTNET_CLI_TELEMETRY_OPTOUT: "1",
+        NEXT_TELEMETRY_DISABLED: "1",
         GOMALL_E2E_OWNED_STACK: "1",
+        GOMALL_E2E_REALM_FILE: realmFile,
+        GOMALL_E2E_CATALOG_OPERATOR_PASSWORD: "",
         GOMALL_E2E_ORDER_PROXY_URL: proxy?.url ?? "",
       },
     },
@@ -89,9 +113,58 @@ try {
 // Aspire can exit before DCP has released its proxies and child processes.
 async function waitForPortsToClose() {
   const ports = [
-    3000, 5050, 5432, 6379, 8001, 8002, 8003, 8004, 8080, 9001, 9002, 9003,
-    9004, 13501, 13502, 13503, 13504, 15001, 15002, 15003, 15004, 15005, 15006,
-    15016, 19129, 20115,
+    3000,
+    5050,
+    5432,
+    6379,
+    8001,
+    8002,
+    8003,
+    8004,
+    8005,
+    8007,
+    8008,
+    8080,
+    8013,
+    8014,
+    8015,
+    8016,
+    9001,
+    9002,
+    9003,
+    9004,
+    13501,
+    13502,
+    13503,
+    13504,
+    13505,
+    13507,
+    13508,
+    13513,
+    13514,
+    13515,
+    13516,
+    15001,
+    15002,
+    15003,
+    15004,
+    15005,
+    15006,
+    15007,
+    15009,
+    15010,
+    15015,
+    15016,
+    15017,
+    15018,
+    15019,
+    19129,
+    20115,
+    ...(process.env.GOMALL_LOCAL_GATEWAY === "1" ? [8017] : []),
+    ...(process.env.GOMALL_LOCAL_REPORTING === "1" ? [8024, 13524, 15024] : []),
+    ...(process.env.GOMALL_LOCAL_METRICS === "1"
+      ? [20001, 20002, 20003, 20004]
+      : []),
   ].map((port) => port + offset);
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {

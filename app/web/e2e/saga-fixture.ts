@@ -4,9 +4,9 @@ import {
   type Account,
   api,
   body,
+  catalogOrderInput,
   internalToken,
   type Order,
-  orderInput,
   type Payment,
   paymentURL,
   write,
@@ -24,8 +24,15 @@ type Status = {
   error?: string;
 };
 
-export async function start(request: APIRequestContext, owner: Account) {
-  const input = { ...orderInput(owner.sub), idempotencyKey: randomUUID() };
+export async function start(
+  request: APIRequestContext,
+  owner: Account,
+  stock = 12,
+) {
+  const input = {
+    ...(await catalogOrderInput(request, owner, stock)),
+    idempotencyKey: randomUUID(),
+  };
   const schedule = () =>
     api(request, `${orders}/checkout`, write("POST", input), owner).then(
       body<Checkout>,
