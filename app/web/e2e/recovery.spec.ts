@@ -190,6 +190,31 @@ test("order workflow resumes after restart and duplicate Dapr messages keep one 
     paymentId,
   });
   expect(await saga.list()).toHaveLength(1);
+
+  // Read-only evidence for the operator-only append-only audit stream. The
+  // authorized user must not show up as a raw actor in the audit table.
+  const evidence = JSON.parse(
+    await sql(`SELECT coalesce(json_agg(json_build_object(
+    'action', action, 'state', next_status, 'actor', actor_ref
+  ) ORDER BY recorded_at), '[]') FROM gomall_audit
+    WHERE resource_id IN ('${uuid(saga.orderId)}', '${uuid(paymentId)}')`),
+  );
+  expect(
+    evidence.filter(
+      ({ action }: { action: string }) => action === "order.created",
+    ),
+  ).toHaveLength(1);
+  expect(
+    evidence.filter(
+      ({ action, state }: { action: string; state: string }) =>
+        action === "payment.transition" && state === "COMPLETED",
+    ),
+  ).toHaveLength(1);
+  expect(
+    evidence.every(({ actor }: { actor: string }) =>
+      /^(?:service:(?:order|payment)|principal:[0-9a-f]{64})$/.test(actor),
+    ),
+  ).toBe(true);
 });
 
 test("payment commits during a Redis outage and its outbox drains on recovery", async ({

@@ -60,7 +60,15 @@ export async function account(request: APIRequestContext): Promise<Account> {
   return login(email, password);
 }
 
-export async function catalogOperator(): Promise<Account> {
+export function catalogOperator() {
+  return fixtureOperator("catalog-e2e@example.invalid");
+}
+
+export function commerceOperator() {
+  return fixtureOperator("ops-e2e@example.invalid");
+}
+
+async function fixtureOperator(email: string): Promise<Account> {
   const host = new URL(keycloakURL);
   const password = process.env.GOMALL_E2E_CATALOG_OPERATOR_PASSWORD;
   if (
@@ -72,7 +80,7 @@ export async function catalogOperator(): Promise<Account> {
       "A Playwright-owned local Catalog fixture stack is required",
     );
   }
-  return login("catalog-e2e@example.invalid", password);
+  return login(email, password);
 }
 
 async function login(email: string, password: string): Promise<Account> {

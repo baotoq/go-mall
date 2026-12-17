@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { promisify } from "node:util";
 import { expect, request as playwrightRequest } from "@playwright/test";
 import { account, api, keycloakURL, paymentURL, write } from "./api";
-import { cartURL, catalogURL, orderURL, webURL } from "./fixtures";
+import { cartURL, catalogURL, localURL, orderURL, webURL } from "./fixtures";
 
 async function captureAspireLogs() {
   const control = process.env.GOMALL_E2E_CONTROL_FILE;
@@ -51,9 +51,13 @@ async function captureAspireLogs() {
 
 export default async function globalSetup() {
   if (process.env.GOMALL_E2E_USE_RUNNING_STACK === "1") return;
-  const endpoints = [cartURL, catalogURL, orderURL, paymentURL].map(
-    (url) => `${url}/healthz`,
-  );
+  const endpoints = [
+    cartURL,
+    catalogURL,
+    orderURL,
+    paymentURL,
+    ...[8005, 8007, 8008, 8013, 8014, 8015, 8016, 8017, 8024].map(localURL),
+  ].map((url) => `${url}/healthz`);
   endpoints.push(`${keycloakURL}/realms/gomall/protocol/openid-connect/certs`);
   await Promise.all(
     endpoints.map(async (url) => {
@@ -72,7 +76,11 @@ export default async function globalSetup() {
         .toBe(200);
     }),
   );
-  if (["saga", "recovery"].includes(process.env.GOMALL_E2E_PROFILE ?? "")) {
+  if (
+    ["saga", "recovery", "temporal"].includes(
+      process.env.GOMALL_E2E_PROFILE ?? "",
+    )
+  ) {
     // Empty checkout is rejected during validation with an enabled worker.
     const request = await playwrightRequest.newContext({ baseURL: webURL });
     try {

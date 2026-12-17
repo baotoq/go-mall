@@ -7,6 +7,7 @@ import {
   catalogOrderInput,
   internalToken,
   type Order,
+  orderInput,
   type Payment,
   paymentURL,
   write,
@@ -28,11 +29,24 @@ export async function start(
   request: APIRequestContext,
   owner: Account,
   stock = 12,
+  options: {
+    secondProduct?: boolean;
+    items?: Awaited<ReturnType<typeof catalogOrderInput>>["items"];
+  } = {},
 ) {
   const input = {
-    ...(await catalogOrderInput(request, owner, stock)),
+    ...(options.items
+      ? { ...orderInput(owner.sub), items: options.items }
+      : await catalogOrderInput(request, owner, stock)),
     idempotencyKey: randomUUID(),
   };
+  if (options.secondProduct) {
+    const second = await catalogOrderInput(request, owner, stock);
+    input.items.push({ ...second.items[0], quantity: 1 });
+  }
+  const expectedPayment = input.items
+    .reduce((total, line) => total + Number(line.priceCents) * line.quantity, 0)
+    .toString();
   const schedule = () =>
     api(request, `${orders}/checkout`, write("POST", input), owner).then(
       body<Checkout>,
@@ -69,7 +83,7 @@ export async function start(
     expect(payment).toMatchObject({
       orderId,
       userId: owner.sub,
-      amountCents: "2500",
+      amountCents: expectedPayment,
       currency: "USD",
     });
     return payment.id;

@@ -61,3 +61,47 @@ Reconciliation drift detection remains pending. [The repository method](../app/o
 - Both stack profiles run from a fresh checkout with the documented commands. The default suite runs twice consecutively and with two workers, and recovery cases pass with isolated infrastructure. Review any pass on retry as a flake before calling the suite stable.
 - Cross-service tests verify persisted outcomes, including exact totals, receipt ownership, one order per checkout key, one payment per workflow attempt, and the expected terminal order/payment states after compensation or recovery.
 - Failures identify the scenario and last observed state, CI publishes redacted diagnostics, and each run tears down its own infrastructure.
+
+## Roadmap checks (P0–P4)
+
+`make test-e2e-full` runs five fresh, isolated Aspire stacks in sequence:
+`default`, `saga` (Dapr Workflow), `recovery` (Dapr fault injection),
+`temporal` (Temporal Workflow, Dapr Pub/Sub), and `pricing` (nonzero
+fixture fees and fixed test-only FX quotes). For an individual profile use
+`GOMALL_E2E_PROFILE=temporal make test-e2e`, changing the profile as needed.
+Install the Temporal CLI for the Temporal profile, or give its executable
+through `GOMALL_E2E_TEMPORAL_BIN`. The test launcher starts a fresh
+loopback-only Temporal server, verifies its dedicated namespace, and stops it.
+Temporal gets fresh Order, Catalog, and Payment databases; it never reuses a
+checkout history, a Dapr-bound Order database, or a payment provider account.
+Both workflow profiles run the same checkout and fulfillment assertions.
+
+| Roadmap | Full-stack or operational scenario | Scope |
+| --- | --- | --- |
+| P0.1–P0.5 | Authenticated Cart/Order, authoritative Catalog prices, concurrent checkout replay, stock reservations and release, loss/replay and broker restart | Storefront/HTTP/gRPC, saga and recovery |
+| P1.1 | Identity profile and address CRUD, owner isolation, browser persistence | Customer API and storefront |
+| P1.2 | Ledger state transitions and checkout on both engines; signed webhook, lost provider response, duplicate delivery | Live workflow uses ledger. Stripe is separately tested at the Payment service boundary with the fake transport and PostgreSQL, not a live provider. |
+| P1.3–P1.5 | Fulfillment through simulated delivery, nonzero taxes and shipping, notification dedup and privacy | Workflow and pricing profiles; no real carrier, SMTP, webhook delivery or market FX |
+| P1.6 | Dedicated Inventory service split | Not applicable; roadmap trigger has not been met. |
+| P2.1–P2.2 | PostgreSQL search, gateway parity, suggestions, page and price filters; quote without order write, accepted coupon and exhausted cap | Customer and pricing API; Meilisearch requires a separate index lane. |
+| P2.3–P2.6 | Owned wishlist and real browser, delivered-order review/moderation, event-driven recommendations and RMA partial-refund replay | Customer and both workflow profiles |
+| P3.1–P3.3 | Local scrape after HTTP work, Gateway auth and routing, restricted admin page and stock adjustment | Customer API and browser. No external trace collector is required. |
+| P3.4–P3.5 | Sale appears in restricted reporting; checkout and duplicate event yield one typed audit outcome with redacted actors | Fulfillment and read-only recovery queries |
+| P4.1 | Locale/currency account setting; exact fee and FX estimate, expired rate rejection, unchanged charge currency | Customer and pricing |
+| P4.2 | Same real PDP before, during, and after a feature flag override | Both workflow profiles |
+| P4.3 | Multi-merchant tenant isolation | Not applicable; intentionally deferred. |
+| P4.4 | Real PostgreSQL PITR to a restore point and replay of a retained event with one domain effect | Separate offline operations drill below |
+| P4.5 | Warm Catalog read followed by stock change and invalidation; owner-scoped cursor traversal without gaps or duplicates | Customer and pricing API; no latency SLA claim |
+
+The in-scope smoke checks are separate from exhaustive combinations,
+third-party service certification, and production workload benchmarks.
+Finding a test with `--list` is not execution evidence. Do not mark a profile
+green if startup fails, an assertion fails, or a required case is skipped.
+
+Run these operations on a disposable local machine with PostgreSQL 17 and/or
+Docker as appropriate:
+
+```sh
+python3 tools/dr/drill.py drill --execute-local --pg-bin /path/to/pg17/bin
+go test -count=1 -run 'TestPaymentGateway_|TestRefund_' ./app/payment/internal/integration
+```
