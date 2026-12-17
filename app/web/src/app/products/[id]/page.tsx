@@ -1,8 +1,16 @@
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { isSaved } from "@/app/wishlist/wishlist";
+import { auth } from "@/auth";
 import { AddToCartButton } from "@/components/add-to-cart-button";
+import { ProductReviews } from "@/components/product-reviews";
+import { RecentlyViewed } from "@/components/recently-viewed";
+import { RelatedProducts } from "@/components/related-products";
+import { WishlistToggle } from "@/components/wishlist-toggle";
 import { getProduct, listCategories } from "@/lib/api";
+import { relatedProducts } from "@/lib/recommendations";
+import { getReviews } from "@/lib/reviews";
 
 export default async function ProductPage({
   params,
@@ -10,12 +18,19 @@ export default async function ProductPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const [product, categories] = await Promise.all([
+  const [product, categories, session, reviews] = await Promise.all([
     getProduct(id),
     listCategories(),
+    auth(),
+    getReviews(id),
   ]);
   if (!product) notFound();
 
+  const token = !session?.error ? session?.access_token : undefined;
+  const [saved, related] = await Promise.all([
+    token ? isSaved(token, product.id) : null,
+    relatedProducts(product.id, token ? session?.user?.id : undefined),
+  ]);
   const category = categories.find((c) => c.id === product.categoryId);
 
   return (
@@ -72,11 +87,35 @@ export default async function ProductPage({
               {product.description}
             </p>
 
-            <div className="pt-2">
+            <div className="flex flex-wrap items-start gap-3 pt-2">
               <AddToCartButton product={product} />
+              {token ? (
+                saved === null ? (
+                  <span className="text-sm text-muted-foreground">
+                    Wishlist unavailable
+                  </span>
+                ) : (
+                  <WishlistToggle productId={product.id} saved={saved} />
+                )
+              ) : (
+                <Link
+                  href={`/signin?callbackUrl=${encodeURIComponent(`/products/${product.id}`)}`}
+                  className="text-sm underline"
+                >
+                  Sign in to save
+                </Link>
+              )}
             </div>
           </div>
         </div>
+        <RecentlyViewed current={{ id: product.id, name: product.name }} />
+        <ProductReviews
+          key={product.id}
+          productId={product.id}
+          signedIn={!!token}
+          summary={reviews}
+        />
+        <RelatedProducts products={related} />
       </div>
     </div>
   );

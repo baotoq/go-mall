@@ -1,10 +1,8 @@
 "use client";
 
-import { ShoppingCart, Store } from "lucide-react";
+import { Bell, Heart, ShoppingCart, Store } from "lucide-react";
 import Link from "next/link";
 import { signOut, useSession } from "next-auth/react";
-import { CleanButton } from "@/components/clean-button";
-import { SeedButton } from "@/components/seed-button";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useCartStore } from "@/store/cart";
@@ -34,11 +32,17 @@ export function Header() {
           >
             Products
           </Link>
+          {session && (
+            <Link
+              href="/account"
+              className="text-muted-foreground hover:text-foreground transition-colors"
+            >
+              Account
+            </Link>
+          )}
         </nav>
 
         <div className="flex items-center gap-3">
-          <SeedButton />
-          <CleanButton />
           {status === "loading" ? (
             <div
               className="h-8 w-20 animate-pulse rounded bg-muted"
@@ -46,6 +50,26 @@ export function Header() {
             />
           ) : session ? (
             <>
+              <Link
+                href="/wishlist"
+                aria-label="Wishlist"
+                className={buttonVariants({
+                  variant: "ghost",
+                  size: "icon-sm",
+                })}
+              >
+                <Heart className="size-4" aria-hidden="true" />
+              </Link>
+              <Link
+                href="/notifications"
+                aria-label="Notifications"
+                className={buttonVariants({
+                  variant: "ghost",
+                  size: "icon-sm",
+                })}
+              >
+                <Bell className="size-4" aria-hidden="true" />
+              </Link>
               <span className="text-sm text-muted-foreground hidden sm:block">
                 {session.user?.email}
               </span>
@@ -66,7 +90,7 @@ export function Header() {
           )}
 
           <Link
-            href="/cart"
+            href={session ? "/cart" : "/guest-cart"}
             className={cn(
               buttonVariants({ variant: "outline", size: "sm" }),
               "relative gap-2",

@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "environment": "development",
+  "flags": {
+    "recommendations.related": { "enabled": false, "percent": 100 }
+  }
+}

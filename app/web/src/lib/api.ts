@@ -29,12 +29,30 @@ function mapCategory(raw: Record<string, unknown>): Category {
 
 export async function listProducts(params?: {
   q?: string;
+  search?: boolean;
+  minPrice?: number;
+  maxPrice?: number;
+  theme?: string;
+  sort?: string;
   categoryId?: string;
   page?: number;
   pageSize?: number;
-}): Promise<{ products: Product[]; total: number }> {
+}): Promise<{
+  products: Product[];
+  total: number;
+  facets?: Record<string, Record<string, number>>;
+  unavailable?: boolean;
+}> {
   try {
-    const url = new URL(`${API_URL}/v1/products`);
+    const url = new URL(
+      `${API_URL}/v1/${params?.search ? "search" : "products"}`,
+    );
+    if (params?.minPrice != null)
+      url.searchParams.set("min_price", String(params.minPrice));
+    if (params?.maxPrice != null)
+      url.searchParams.set("max_price", String(params.maxPrice));
+    if (params?.theme) url.searchParams.set("theme", params.theme);
+    if (params?.sort) url.searchParams.set("sort", params.sort);
     if (params?.q) url.searchParams.set("q", params.q);
     if (params?.categoryId)
       url.searchParams.set("category_id", params.categoryId);
@@ -44,16 +62,18 @@ export async function listProducts(params?: {
 
     const res = await fetch(url.toString(), {
       cache: "no-store",
-      headers: { Accept: PROTOBUF_JSON },
+      headers: { Accept: params?.search ? "application/json" : PROTOBUF_JSON },
+      signal: AbortSignal.timeout(5000),
     });
-    if (!res.ok) return { products: [], total: 0 };
+    if (!res.ok) return { products: [], total: 0, unavailable: true };
     const data = await res.json();
     return {
       products: (data.products ?? []).map(mapProduct),
       total: Number(data.total ?? 0),
+      facets: data.facets,
     };
   } catch {
-    return { products: [], total: 0 };
+    return { products: [], total: 0, unavailable: true };
   }
 }
 
