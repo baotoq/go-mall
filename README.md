@@ -10,6 +10,9 @@ A microservice e-commerce monorepo built with [go-kratos](https://github.com/go-
 | `cart` | Session-based shopping carts | 8002 | 9002 |
 | `order` | Order lifecycle (PENDING → PAID → SHIPPED → DELIVERED/CANCELLED) | 8004 | 9004 |
 | `payment` | Payment record ledger | 8003 | 9003 |
+| `identity` | Customer profiles and addresses | 8005 | — |
+| `shipping` | Shipments and development carrier simulator | 8007 | — |
+| `notification` | In-app notifications and local delivery capture | 8008 | — |
 | `web` | Next.js BFF + storefront | 3000 | — |
 
 ## Tech Stack
@@ -45,8 +48,13 @@ make dev
 ```
 
 Open the dashboard link printed by Aspire. The storefront is available at
-`http://localhost:3000`. Aspire starts the four Go services, Next.js, four Dapr
-sidecars, Dapr placement and scheduler, PostgreSQL, Redis, Keycloak, and pgAdmin.
+`http://localhost:3000`. Aspire starts the Go services above, Next.js, a Dapr sidecar
+for each Go service, Dapr placement and scheduler, PostgreSQL, Redis, Keycloak,
+and pgAdmin. Identity, Shipping and Notification use their own local PostgreSQL
+databases rather than polling the legacy shared development queue. Their Dapr
+gRPC ports are 15007, 15009 and 15010 respectively; the public app APIs
+are HTTP-only. Shipping simulation is local-only and still requires the
+`shipping-admin` role. Notification email/webhook deliveries stay local capture.
 If you installed `daprd` to a custom location, set `DAPRD_PATH` to its absolute
 path. The containers use development credentials and ephemeral storage.
 
@@ -85,9 +93,11 @@ See the [test plan and coverage inventory](docs/e2e-test-plan.md) for the cases
 and their CI entry points.
 
 If Aspire is already running, expand `web` in the dashboard and select
-**Start** on `web-e2e` to run the default suite against the current development
-stack. Install Playwright's Chromium in advance using the command above.
-The recovery profile requires a stack started by the test runner.
+**Start** on `web-e2e` to run a public, non-mutating storefront smoke test.
+Run the CLI targets above for the full E2E suite, which owns its fixture
+database and temporary Keycloak test operator. Normal AppHost runs do not
+enable Catalog Seed/Clean routes or grant operator privileges. See the
+[Admin app notes](docs/features/P3.3-admin-app.md) for local setup.
 
 ### Code generation
 
